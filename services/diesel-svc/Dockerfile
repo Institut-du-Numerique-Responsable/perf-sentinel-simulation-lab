@@ -3,7 +3,7 @@
 #   2. debian:trixie-slim runtime (diesel links libpq dynamically).
 # Build with:  docker build -t diesel-svc:s1 services/diesel-svc
 
-FROM rust:1.99-trixie AS builder
+FROM rust:1.100-trixie AS builder
 RUN apt-get update && apt-get install -y libpq-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY Cargo.toml Cargo.lock* ./
