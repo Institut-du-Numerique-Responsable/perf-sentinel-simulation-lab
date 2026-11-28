@@ -11,14 +11,17 @@
 #
 # Single-stage (ponytail): the opentelemetry PECL extension must be present at
 # runtime. Build with: docker build -t symfony-svc:s1 services/symfony-svc
-FROM php:8.5-cli-trixie
+FROM php:8.6-cli-trixie
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       git unzip libpq-dev $PHPIZE_DEPS \
  && docker-php-ext-install -j"$(nproc)" pdo_pgsql sockets \
- && pecl install opentelemetry-1.5.0 \
- && docker-php-ext-enable opentelemetry \
+ # php 8.6 images ship without pecl/PEAR: build the PECL tarball directly.
+ && mkdir /tmp/otel \
+ && curl -fsSL https://pecl.php.net/get/opentelemetry-1.5.0.tgz | tar xz --strip-components=1 -C /tmp/otel \
+ && docker-php-ext-install -j"$(nproc)" /tmp/otel \
+ && rm -rf /tmp/otel \
  && apt-get purge -y --auto-remove $PHPIZE_DEPS \
  && rm -rf /var/lib/apt/lists/*
 
