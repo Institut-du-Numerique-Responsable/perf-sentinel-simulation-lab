@@ -35,7 +35,7 @@ fi
 }
 KPS_CHART_VERSION="94.2.0"
 TEMPO_IMAGE_VERSION="3.0.0"
-OTEL_CHART_VERSION="0.178.3"
+OTEL_CHART_VERSION="0.183.2"
 
 # shellcheck source=./wait-for-ready.sh
 . "${REPO_ROOT}/scripts/wait-for-ready.sh"
