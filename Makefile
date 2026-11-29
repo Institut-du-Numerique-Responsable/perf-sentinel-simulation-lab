@@ -61,7 +61,7 @@ PERF_SENTINEL_LOCAL_BIN ?= $(PERF_SENTINEL_REPO_PATH)/target/release/perf-sentin
         verify-disclose-archive-family-baseline verify-diff-mutated-findings \
         seed-hub-local verify-hub-ingestion verify-hub-incidents-mirror verify-hub-incidents-push verify-hub-correlations-push verify-hub-disclosures \
         verify-hub-source-reachability \
-        verify-hub-derived-status verify-hub-lineage-mutation verify-hub-detection-volume verify-hub-recap verify-hub-card \
+        verify-hub-derived-status verify-hub-lineage-mutation verify-hub-detection-volume verify-hub-recap verify-hub-card verify-hub-jira \
         verify-hub-retention-purge verify-hub-plugin-contract \
         verify-hub-access-control \
         verify-otlp-compression-matrix verify-ack-lifecycle-warning \
@@ -171,6 +171,7 @@ validate: ## Validate manifests, helm values, dashboards, scripts (no cluster)
 	@bash -n scenarios/hub-detection-volume/verify.sh
 	@bash -n scenarios/hub-recap/verify.sh
 	@bash -n scenarios/hub-card/verify.sh
+	@bash -n scenarios/hub-jira/verify.sh
 	@bash -n scenarios/hub-lineage-mutation/verify.sh
 	@bash -n scenarios/hub-retention-purge/verify.sh
 	@bash -n scenarios/hub-plugin-contract/verify.sh
@@ -691,6 +692,9 @@ verify-hub-recap: ## Hub 0.9.0 recap: the day carbon priced, actions and labels,
 verify-hub-card: ## Hub 0.10.0 share cards: a closed week's confirmed fix, a story card in png/svg/jxl/pdf verified offline, key rotation and revocation, the watch list to a real daemon, cards.write, the render limit (local Hub + a 0.39.0 daemon, no cluster)
 	./scenarios/hub-card/verify.sh
 
+verify-hub-jira: ## Hub Jira link against a fake Jira Cloud then Data Center: take, assign, indeterminate read, one contradicted comment after the grace, a twin joining, a moved and a deleted ticket, an expired token, resume with Relates (local Hub + daemon, no cluster)
+	./scenarios/hub-jira/verify.sh
+
 verify-hub-lineage-mutation: ## a real SQL template mutation keeps its origin: Hub lineage plus the CLI diff pairing
 	./scenarios/hub-lineage-mutation/verify.sh
 
@@ -882,7 +886,7 @@ verify-all-scenarios: seed-tracegen ## Run all 108 scenarios sequentially (see d
 	@# - hub-access-control runs right after the other hub-* gates: it stands up
 	@#   its own daemon and Hub in an isolated namespace and touches neither the
 	@#   shared daemon nor the shared Hub.
-	@for s in limit-batch-volume endpoint-resolution path-id-masking java-ci-capture java-ci-file-export micrometer-http-client hibernate-alias-suggestion ack-store-fsgroup-root daemon-security-hardening outbound-proxy-private-ca ci-e2e-jenkins ci-e2e-github ci-e2e-gitlab archive-integrity-chain archive-window-drops config-fragments incident-window-capture incident-namespace-scope incident-alerting-chain grouping-identity grouping-metrics-split findings-page-filters correlation-event-time slow-window-cross-batch detection-volume detection-carbon card-signal card-cli diff-mutated-findings ack-lifecycle-warning export-snapshot-scope broker-messaging-waste database-host-groups sql-backtick-redaction non-sql-datastore-drop non-sql-datastore-metering ruby-activerecord-suggestion datadog-bridge batch-otlp-file otlp-compression-matrix mysql-stat astronomy-shop sampling-degradation semconv-drift prod-topology-replay rpc-carrier-parity chaos-replay alumet-conformance alumet-db-waste appsec-hardening hybrid-daemon-batch batch-tempo-scrape batch-victoria-scrape daemon-otlp-direct hub-ingestion hub-derived-status hub-detection-volume hub-recap hub-card hub-lineage-mutation hub-retention-purge hub-plugin-contract hub-access-control multiformat-input calibrate-mode sidecar-pattern correlation-finding consumer-endpoint grafana-dashboard query-monitor-api pg-stat ci-shift-left output-formats-coverage sarif-warnings-ng verify-hash-roundtrip intent-validator disclose disclose-temporal disclose-archive-family-baseline sci-functional-unit rgesn-crosswalk esrs-e1-crosswalk verify-hash-fail-closed chart-prometheusrule-pdb chart-disclose-persistence template-gitlab-ci template-jenkinsfile template-github-actions multi-agent-load long-running-drift failure-mode-daemon-restart daemon-sigterm-drain daemon-analysis-shedding failure-mode-backend-down failure-mode-network-partition hub-source-reachability hub-incidents-mirror hub-incidents-push hub-correlations-push hub-disclosures cold-start-edge-cases daemon-ack-workflow scaphandre-mock-validation measured-energy-chain limit-trace-shapes limit-multi-source limit-service-cardinality limit-saturation-curve limit-prod-window-soak; do \
+	@for s in limit-batch-volume endpoint-resolution path-id-masking java-ci-capture java-ci-file-export micrometer-http-client hibernate-alias-suggestion ack-store-fsgroup-root daemon-security-hardening outbound-proxy-private-ca ci-e2e-jenkins ci-e2e-github ci-e2e-gitlab archive-integrity-chain archive-window-drops config-fragments incident-window-capture incident-namespace-scope incident-alerting-chain grouping-identity grouping-metrics-split findings-page-filters correlation-event-time slow-window-cross-batch detection-volume detection-carbon card-signal card-cli diff-mutated-findings ack-lifecycle-warning export-snapshot-scope broker-messaging-waste database-host-groups sql-backtick-redaction non-sql-datastore-drop non-sql-datastore-metering ruby-activerecord-suggestion datadog-bridge batch-otlp-file otlp-compression-matrix mysql-stat astronomy-shop sampling-degradation semconv-drift prod-topology-replay rpc-carrier-parity chaos-replay alumet-conformance alumet-db-waste appsec-hardening hybrid-daemon-batch batch-tempo-scrape batch-victoria-scrape daemon-otlp-direct hub-ingestion hub-derived-status hub-detection-volume hub-recap hub-card hub-jira hub-lineage-mutation hub-retention-purge hub-plugin-contract hub-access-control multiformat-input calibrate-mode sidecar-pattern correlation-finding consumer-endpoint grafana-dashboard query-monitor-api pg-stat ci-shift-left output-formats-coverage sarif-warnings-ng verify-hash-roundtrip intent-validator disclose disclose-temporal disclose-archive-family-baseline sci-functional-unit rgesn-crosswalk esrs-e1-crosswalk verify-hash-fail-closed chart-prometheusrule-pdb chart-disclose-persistence template-gitlab-ci template-jenkinsfile template-github-actions multi-agent-load long-running-drift failure-mode-daemon-restart daemon-sigterm-drain daemon-analysis-shedding failure-mode-backend-down failure-mode-network-partition hub-source-reachability hub-incidents-mirror hub-incidents-push hub-correlations-push hub-disclosures cold-start-edge-cases daemon-ack-workflow scaphandre-mock-validation measured-energy-chain limit-trace-shapes limit-multi-source limit-service-cardinality limit-saturation-curve limit-prod-window-soak; do \
 	  echo "==> verify-$$s"; \
 	  $(MAKE) verify-$$s || echo "$$s FAILED"; \
 	done
