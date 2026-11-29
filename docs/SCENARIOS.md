@@ -198,6 +198,7 @@ Findings produced by the standard rule omit the field.
 | [`card-cli`](#card-cli-0390-share-card-commands) | 0.39.0 share cards: keygen, render of 3 angles in png/pdf/svg/jxl, verify-card offline, a retouched PNG, C3 refusals, `--online` through a fake DoH and well-known origin | local binary | PASS   |
 | [`hub-recap`](#hub-recap-090-review-recap-reports-and-deliveries) | Hub 0.9.0 recap: the 0.38.0 day carbon priced, actions and labels, frozen reports signed to a webhook and mailed, a report hidden from another reader; Hub 0.18.0 action hand-over and a delivery held until `DeliverAt` | local Hub + local binary | PASS   |
 | [`hub-card`](#hub-card-0100-share-cards) | Hub 0.10.0 share cards: a closed week's confirmed fix, a story card in png/svg/jxl/pdf that `verify-card` checks offline, key rotation and revocation, the watch list to a real 0.39.0 daemon, `cards.write`, the render limit | local Hub + local binary | PASS   |
+| [`hub-jira`](#hub-jira-the-hubs-jira-link) | The Hub's Jira link against a fake Jira Cloud then Data Center: take, assign, the status category read, one contradicted comment after the grace, a twin seen after the link joining and one seen before staying apart, a moved and a deleted ticket, an expired token, resume with `Relates` | local Hub + local binary | PASS   |
 
 The first nine rows are the core deployment-mode scenarios.
 `astronomy-shop` is the foreign-instrumentation replay gate.
@@ -375,6 +376,10 @@ the frozen reports a subscription signs and mails, without the cluster. It has i
 
 `hub-card` is the 0.39.0 and 0.10.0 addition, the share card from a real daemon's push to a
 signed file the engine verifies offline, without the cluster. It has its own section too.
+
+`hub-jira` is the Hub's optional Jira link, from a real daemon's findings to the tickets, reads and
+verdict comments of a Hub talking to a fake Jira of each flavor, without the cluster. It has its own
+section too.
 
 `hub-disclosures` is the 0.31.0 and 0.7.0 addition: a CI publishes a periodic disclosure, the
 Hub checks and renders it, shares it through a link `verify-hash --url` reaches over https, refuses
@@ -3816,6 +3821,37 @@ the N+1 action's done date into last week, after the route froze the daemon's ow
    check is a 409 without `Hub:Cards:Domain`.
 
 PASS on 0.10.0 with the 0.39.0 daemon.
+
+## hub-jira (the Hub's Jira link)
+
+`make verify-hub-jira`. Self-contained: a Release build of the Hub run as a local `dotnet` process,
+one daemon from the local binary that pushes to it and that it polls, `scenarios/hub-jira/fake_jira.py`
+on loopback, python3 with `opentelemetry-proto`, curl. No cluster, no Docker, no outbound call.
+It runs twice, once per flavor (`HJR_FLAVORS`, default `cloud datacenter`), about seven minutes each,
+since the sync runs at most once a minute. It SKIPs with exit 0 when the daemon binary, the Hub
+build, `dotnet` or `opentelemetry-proto` is absent. `scenarios/hub-jira/README.md` holds the table.
+
+The Hub's tests drive its Jira client against a stub handler and the sync against a fake client.
+Here a real Hub talks HTTP to a fake that answers as strictly as Jira: only the fields asked for,
+status names unlike their category keys, dates at a non-UTC offset, a batch search refused for one
+deleted key, keep-alive connections.
+
+1. J1 "Take" opens one ticket in the default project, in the flavor's text format and auth scheme; a
+   second take is a 409 `action_linked`.
+2. J2 an assigned ticket put in progress in Jira moves its action in progress by `jira:<key>`.
+3. J3 a ticket done three days ago, clean inside the one-day grace and detected after it, gets one
+   comment "after it was marked done", and none at the next pass.
+4. J4 the twin of the `/api/orders` N+1, first seen after its ticket, joins the action by itself
+   (`twin`, by `jira-sync`), read only in the recap (`member: true`). The twin of `/api/invoices`,
+   there before its N+1 was linked, stays apart, and a take on it answers 409 `jira_twin_linked`
+   offering that ticket.
+5. J5 a ticket moved to another project keeps its link under the new key.
+6. J6 a deleted ticket breaks its link, the action keeps its status and is manual again.
+7. J7 an expired token changes no status, `/api/status` says `jira_unauthorized`, a take is a 502
+   that writes nothing, one warning `2701` over two passes, then `2702` once it is valid again.
+8. J8 "Resume" opens a ticket related to the old one by `Relates`, the action back to do.
+
+A Hub without the Jira link fails J1: `POST /api/actions/jira` is a 404.
 
 ## hub-disclosures (0.31.0 and 0.7.0 disclosures published to the Hub)
 

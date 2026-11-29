@@ -22,7 +22,9 @@
 #      which without the grace would read came_back), and no second one at the
 #      next pass.
 #   J4 the twin that appeared after the link joins the action by itself, a
-#      member attached by jira-sync, no ticket of its own.
+#      member attached by jira-sync, no ticket of its own, read only in the
+#      recap; a twin already there when its N+1 was linked stays apart, and a
+#      take on it answers 409 jira_twin_linked with that ticket.
 #   J5 a ticket moved to another project: the batch search answers it under
 #      its new key, the old key is read alone, the link follows the new key and
 #      stays linked.
@@ -334,11 +336,14 @@ def one(tid, route, table, same_id):
                         kv("db.statement", "SELECT * FROM %s WHERE id = %d" % (table, 7 if same_id else i + 1))]))
     return spans
 
+# A twin: the redundant SELECT of a route's N+1, same service, endpoint and template hash.
+TWINS = {"twin": ("/api/orders", "orders", 9000), "twin_early": ("/api/invoices", "invoices", 9500)}
 if mode == "n1":
     spans = [s for r, (route, table) in enumerate(ROUTES) for t in range(count)
              for s in one(1000 * (r + 1) + t, route, table, False)]
 else:
-    spans = [s for t in range(count) for s in one(9000 + t, "/api/orders", "orders", True)]
+    route, table, first = TWINS[mode]
+    spans = [s for t in range(count) for s in one(first + t, route, table, True)]
 rs = trace.ResourceSpans(resource=resource.Resource(attributes=[kv("service.name", service)]),
                          scope_spans=[trace.ScopeSpans(spans=spans)])
 open(out, "wb").write(svc.ExportTraceServiceRequest(resource_spans=[rs]).SerializeToString())
@@ -368,30 +373,38 @@ done
 read -r SIG_ORDERS SIG_INVOICES SIG_CARTS SIG_USERS SIG_ITEMS <<< "${SIGS}"
 ok "the daemon detects five N+1 of ${SVC}"
 
-step "Post ${K} redundant SELECTs on /api/orders, the twin of its N+1"
-post_load twin
-SIG_TWIN=""
-for _ in $(seq 1 40); do
-  SIG_TWIN="$(curl -fsS "http://127.0.0.1:${D_HTTP}/api/detections?limit=5000" | python3 -c '
+# twin_sig ROUTE: the redundant_sql the daemon detects on that route, empty while it has none.
+twin_sig() {
+  curl -fsS "http://127.0.0.1:${D_HTTP}/api/detections?limit=5000" | python3 -c '
 import json, sys
-p, svc = json.load(sys.stdin), sys.argv[1]
-print(next((r["signature"] for r in p["counts"] if r["signature"].startswith("redundant_sql:" + svc + ":") and ":_api_orders:" in r["signature"]), ""))
-' "${SVC}" 2>/dev/null || true)"
-  [ -n "${SIG_TWIN}" ] && break
+p, svc, route = json.load(sys.stdin), sys.argv[1], sys.argv[2]
+print(next((r["signature"] for r in p["counts"] if r["signature"].startswith("redundant_sql:" + svc + ":") and (":_api_%s:" % route) in r["signature"]), ""))
+' "${SVC}" "$1" 2>/dev/null || true
+}
+# hub_holds SIG...: the Hub stores every one of these findings, within 60 s.
+hub_holds() {
+  for _ in $(seq 1 60); do
+    [ "$(py 'print(q("SELECT count(*) FROM findings WHERE signature IN (SELECT value FROM json_each(?))", json.dumps(sys.argv[2:])))' \
+      "$@" 2>/dev/null)" = "[($#,)]" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# Before any ticket: a twin of the /api/invoices N+1, which J4 shows the sync leaves apart.
+step "Post ${K} redundant SELECTs on /api/invoices, a twin already there when its N+1 is linked"
+post_load twin_early
+SIG_TWIN_EARLY=""
+for _ in $(seq 1 40); do
+  SIG_TWIN_EARLY="$(twin_sig invoices)"
+  [ -n "${SIG_TWIN_EARLY}" ] && break
   sleep 0.5
 done
-[ -n "${SIG_TWIN}" ] || die "the daemon never detected the redundant SELECT on /api/orders"
-[ "${SIG_TWIN#*:}" = "${SIG_ORDERS#*:}" ] || die "the redundant SELECT is no twin: ${SIG_TWIN} against ${SIG_ORDERS}"
-ok "twin ${SIG_TWIN%%:*} of ${SIG_ORDERS%%:*}, the same service, endpoint and template hash"
+[ -n "${SIG_TWIN_EARLY}" ] || die "the daemon never detected the redundant SELECT on /api/invoices"
+[ "${SIG_TWIN_EARLY#*:}" = "${SIG_INVOICES#*:}" ] || die "the redundant SELECT is no twin: ${SIG_TWIN_EARLY} against ${SIG_INVOICES}"
+ok "twin ${SIG_TWIN_EARLY%%:*} of the /api/invoices ${SIG_INVOICES%%:*}, before any ticket"
 
-# The twin needs no action of its own: the sync attaches it to /api/orders' action once that follows a ticket.
-for _ in $(seq 1 60); do
-  [ "$(py 'print(q("SELECT count(*) FROM findings WHERE signature IN (SELECT value FROM json_each(?))", json.dumps(sys.argv[2:])))' \
-    "${SIG_ORDERS}" "${SIG_INVOICES}" "${SIG_CARTS}" "${SIG_USERS}" "${SIG_ITEMS}" "${SIG_TWIN}" 2>/dev/null)" = "[(6,)]" ] && break
-  sleep 1
-done
-[ "$(py 'print(q("SELECT count(*) FROM findings WHERE signature IN (SELECT value FROM json_each(?))", json.dumps(sys.argv[2:])))' \
-  "${SIG_ORDERS}" "${SIG_INVOICES}" "${SIG_CARTS}" "${SIG_USERS}" "${SIG_ITEMS}" "${SIG_TWIN}" 2>/dev/null)" = "[(6,)]" ] \
+hub_holds "${SIG_ORDERS}" "${SIG_INVOICES}" "${SIG_CARTS}" "${SIG_USERS}" "${SIG_ITEMS}" "${SIG_TWIN_EARLY}" \
   || die "the Hub does not hold the six findings after 60 s"
 ok "the Hub holds the six findings"
 
@@ -461,6 +474,26 @@ CODE="$(jira_write take-users "{\"signature\":\"${SIG_USERS}\",\"mode\":\"take\"
 expect_code "take /api/users" "${CODE}" 201 take-users
 KEY_USERS="$(py 'print(j("take-users")["jira"]["issue_key"])')"
 ok "${KEY_INVOICES} assigned to Ada as {${FIELD}: ${ADA}}, action todo; ${KEY_CARTS} and ${KEY_USERS} taken"
+
+# After the link: the twin of the /api/orders N+1, which the sync attaches to its action (J4).
+step "Post ${K} redundant SELECTs on /api/orders, the twin of its N+1, after its ticket"
+post_load twin
+SIG_TWIN=""
+for _ in $(seq 1 40); do
+  SIG_TWIN="$(twin_sig orders)"
+  [ -n "${SIG_TWIN}" ] && break
+  sleep 0.5
+done
+[ -n "${SIG_TWIN}" ] || die "the daemon never detected the redundant SELECT on /api/orders"
+[ "${SIG_TWIN#*:}" = "${SIG_ORDERS#*:}" ] || die "the redundant SELECT is no twin: ${SIG_TWIN} against ${SIG_ORDERS}"
+hub_holds "${SIG_TWIN}" || die "the Hub does not hold ${SIG_TWIN} after 60 s"
+py 'f = q("SELECT first_seen_ms FROM findings WHERE signature = ?", sys.argv[2])[0][0]
+l = q("SELECT linked_at_ms FROM jira_links WHERE signature = ?", sys.argv[3])[0][0]
+e = q("SELECT first_seen_ms FROM findings WHERE signature = ?", sys.argv[4])[0][0]
+i = q("SELECT linked_at_ms FROM jira_links WHERE signature = ?", sys.argv[5])[0][0]
+assert f > l and e < i, (f, l, e, i)' "${SIG_TWIN}" "${SIG_ORDERS}" "${SIG_TWIN_EARLY}" "${SIG_INVOICES}" \
+  || die "the twins are not first seen on the expected side of their N+1's link"
+ok "twin ${SIG_TWIN%%:*} of the /api/orders ${SIG_ORDERS%%:*}, first seen after ${KEY_ORDERS} was linked"
 
 # act NAME SIG: the action a saved recap shows on the signature's priority, as JSON, null for none.
 act() { py 'r = j(sys.argv[2]); p = next((p for p in r["priorities"] if p.get("signature") == sys.argv[3]), None); print(json.dumps(p and p["action"]))' "$1" "$2"; }
@@ -557,7 +590,7 @@ J3_TEXT="$(py 'print(json.loads(sys.argv[2])[0])' "$(comments_of "${KEY_ORDERS}"
 ok "${KEY_ORDERS} done on day ${DONE_DAY} by Jira's date, grace to day ${CLEAN_DAY}: contradicted, one comment '${J3_TEXT}'"
 
 # --- J4 ------------------------------------------------------------------------
-step "J4 the twin joins the action"
+step "J4 the twin seen after the link joins the action, the one seen before stays apart"
 J4="$(py 'm = q("SELECT action_signature, reason, attached_by FROM action_members WHERE member_signature = ?", sys.argv[2])
 own = q("SELECT count(*) FROM finding_actions WHERE signature = ?", sys.argv[2])[0][0]
 links = q("SELECT count(*) FROM jira_links WHERE signature = ?", sys.argv[2])[0][0]
@@ -567,12 +600,25 @@ checks = {
     "no action of its own": own == 0,
     "no ticket of its own": links == 0,
     "the recap shows the action": a is not None and (a.get("jira") or {}).get("issue_key") == sys.argv[5],
+    "read only in the recap": a is not None and a.get("member") is True,
 }
 print("; ".join(k for k, v in checks.items() if not v) or "ok")' \
   "${SIG_TWIN}" "${SIG_ORDERS}" "$(act recap-a "${SIG_TWIN}")" "${KEY_ORDERS}")"
 [ "${J4}" = "ok" ] || die "J4 ${SIG_TWIN}: ${J4}"
 [ "$(py 'print(len(fake()["issues"]))')" = 4 ] || die "J4 a ticket was created for the twin"
-ok "${SIG_TWIN%%:*} is a member of the /api/orders action (twin, by jira-sync), shows ${KEY_ORDERS}, no ticket of its own"
+CODE="$(jira_write j4-early "{\"signature\":\"${SIG_TWIN_EARLY}\",\"mode\":\"take\"}")"
+expect_code "J4 take the twin seen before the link" "${CODE}" 409 j4-early
+J4E="$(py 'b = j("j4-early")
+checks = {
+    "jira_twin_linked": b.get("code") == "jira_twin_linked",
+    "the /api/invoices ticket offered": b.get("issue_key") == sys.argv[3],
+    "not a member": q("SELECT count(*) FROM action_members WHERE member_signature = ?", sys.argv[2]) == [(0,)],
+    "no action of its own": q("SELECT count(*) FROM finding_actions WHERE signature = ?", sys.argv[2]) == [(0,)],
+}
+print("; ".join(k for k, v in checks.items() if not v) or "ok")' "${SIG_TWIN_EARLY}" "${KEY_INVOICES}")"
+[ "${J4E}" = "ok" ] || die "J4 ${SIG_TWIN_EARLY}: ${J4E} ($(cat "${TMP_DIR}/j4-early.body"))"
+[ "$(py 'print(len(fake()["issues"]))')" = 4 ] || die "J4 the take of the early twin created a ticket"
+ok "${SIG_TWIN%%:*} is a member of the /api/orders action (twin, by jira-sync), shows ${KEY_ORDERS} read only, no ticket of its own; the /api/invoices twin seen before ${KEY_INVOICES} stays apart, its take 409 jira_twin_linked offering ${KEY_INVOICES}"
 
 # --- J5 ------------------------------------------------------------------------
 step "J5 a moved ticket keeps its link"
@@ -712,7 +758,7 @@ CALLS="$(py 'print(len(journal()))')"
   echo "| J1 | Take creates a ticket | 201 ${KEY_ORDERS}, one Task in OPS, label perf-sentinel; second take 409 action_linked |"
   echo "| J2 | indeterminate read | ${KEY_INVOICES} (assigned to Ada) todo to in_progress by jira:${KEY_INVOICES} |"
   echo "| J3 | one contradicted comment after the grace | ${KEY_ORDERS}: '${J3_TEXT}', none at the next pass |"
-  echo "| J4 | a twin joins | ${SIG_TWIN%%:*} member of the /api/orders action, by jira-sync |"
+  echo "| J4 | a twin seen after the link joins, one seen before does not | ${SIG_TWIN%%:*} member of the /api/orders action, by jira-sync; the /api/invoices twin apart, take 409 jira_twin_linked |"
   echo "| J5 | a moved ticket keeps its link | ${KEY_CARTS} to ${KEY_MOVED}, linked |"
   echo "| J6 | a deleted ticket breaks the link | ${KEY_USERS} broken, status kept, PATCH allowed |"
   echo "| J7 | a refused token changes nothing | jira_unauthorized in /api/status, take 502, one 2701, recovery 2702, token in no file |"

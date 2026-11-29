@@ -20,8 +20,10 @@ under its new one, a token that expires).
 A local Hub knows one source, `hjr-lab`: the local daemon, which pushes its
 findings and which the Hub also polls, so the source is reachable and its
 sealed days count. The daemon receives 6 N+1 traces on each of five routes of
-`hjr-shop`, then 6 traces of one repeated SELECT on `/api/orders`, a
-`redundant_sql` with the N+1's service, endpoint and template hash: its twin.
+`hjr-shop`, then 6 traces of one repeated SELECT on `/api/invoices`, a
+`redundant_sql` with that N+1's service, endpoint and template hash: its twin,
+there before any ticket. After the tickets, 6 traces of one repeated SELECT on
+`/api/orders`, the twin of the `/api/orders` N+1, first seen after its link.
 `Hub:Jira` points at `fake_jira.py` on loopback, `DefaultProject` `OPS`,
 `PollInterval` one minute (the minimum), `GraceDays` 1. The identity is
 `X-Forwarded-User` (`Hub:AckRelay:TrustIdentityHeader`).
@@ -31,7 +33,7 @@ sealed days count. The daemon receives 6 N+1 traces on each of five routes of
 | J1 | `POST /api/actions/jira` `{"mode":"take"}` on the `/api/orders` N+1 is a 201, the action `in_progress` owned by the caller, `jira` linked to `OPS-n` with its `{BaseUrl}/browse/OPS-n` page. Jira received one create: a `Task` in `OPS`, label `perf-sentinel`, the endpoint in its summary, the signature and "Taken from Perf Sentinel Hub by" the caller in a description in ADF (Cloud) or wiki markup (Data Center). A second take is a 409 `action_linked` and creates nothing |
 | J2 | a ticket opened with `{"mode":"assign"}` for an `assignee_id` from `GET /api/jira/assignable` (sent as `accountId` on Cloud, `name` on Data Center), its action `todo`. Put in progress in Jira, the next pass reads `category: indeterminate`, moves the action to `in_progress` with an event by `jira:<key>`, and shows the assignee |
 | J3 | the `/api/orders` ticket goes done in Jira with a `statuscategorychangedate` three days ago. The forged ledger seals the day after it clean, inside the one-day grace, and the next day with 4 detections. The action is `done` at Jira's date, its verdict `contradicted` (without the grace the clean day would make it `came_back`), and the ticket holds one comment, "Still detected on ... after it was marked done", recorded once. The next pass posts no second one |
-| J4 | the twin, which has no action, is attached by the sync as a member of the `/api/orders` action (`reason` twin, by `jira-sync`), the recap shows that action and its ticket on it, and no ticket is created for it |
+| J4 | the `/api/orders` twin, first seen after the ticket and with no action, is attached by the sync as a member of the `/api/orders` action (`reason` twin, by `jira-sync`), the recap shows that action and its ticket on it with `member: true`, and no ticket is created for it. The `/api/invoices` twin, there before its N+1 was linked, is attached to nothing, and a take on it is a 409 `jira_twin_linked` naming the `/api/invoices` ticket, with no ticket created |
 | J5 | a ticket moved to project `SHOP` in Jira: the batch search answers it under its new key, the Hub reads the old key alone (200, the new key), and the link follows `SHOP-n`, still `linked`, with the new page |
 | J6 | a ticket deleted in Jira: the batch search answers 400, the key read alone 404, the link turns `broken` and the action keeps the status it had. It is manual again: a `PATCH /api/actions` take is a 200 on it and a 409 `action_linked` on a linked one |
 | J7 | the token expires (the fake answers 401 to everything): over two passes no action changes status though a ticket went done in Jira, `/api/status` reads `jira.last_error: jira_unauthorized` with the last success kept, a take is a 502 `jira_unauthorized` that creates neither a ticket nor an action, and the log holds one warning `2701`. A valid token again: the next pass clears `last_error`, logs `2702` once, and the done ticket's action goes done. The token is in no log, no API answer and no journal line, and every call carried the flavor's scheme (`Basic` on Cloud, `Bearer` on Data Center) |
@@ -91,3 +93,9 @@ checks per flavor, both flavors. The Hub of `main` (4142efaf) fails J1: `POST
 connection, which made .NET's pooled client fail one call in a few with a
 connection reset, and a sync pass stopped on it as `jira_unreachable`. The fake
 now keeps connections alive like Jira does. This came from the fake, not from the Hub.
+
+After the final fix wave (Hub 917693db), J4 posts the `/api/orders` twin after
+its ticket and adds a twin of `/api/invoices` seen before that ticket: PASS, 22
+checks per flavor, both flavors. The second twin stays apart and its take is a
+409 `jira_twin_linked` naming the `/api/invoices` ticket. The Hub of `main`
+still fails J1 with the 404.
