@@ -428,6 +428,20 @@ py 'assert j("j1-again")["code"] == "action_linked", j("j1-again")' || die "J1 t
 [ "$(py 'print(len(fake()["issues"]))')" = 1 ] || die "J1 the second take created a ticket"
 ok "201 ${KEY_ORDERS} in_progress by ${OWNER}; Jira holds one Task in OPS, label perf-sentinel, the signature in its $([ "${FLAVOR}" = cloud ] && echo ADF || echo 'wiki markup') text; a second take 409 action_linked, no create"
 
+# The fake's own check on a real ticket: only the fields asked, a status name unlike its key, a non-UTC offset.
+curl -fsS "${GOOD[@]}" "${JIRA_URL}/rest/api/${API}/issue/${KEY_ORDERS}?fields=status,statuscategorychangedate" -o "${TMP_DIR}/fake-read.body" \
+  || die "the fake's single read of ${KEY_ORDERS}"
+curl -fsS "${GOOD[@]}" -X POST -H 'Content-Type: application/json' --data "{\"jql\":\"key in (${KEY_ORDERS})\"}" \
+  "${JIRA_URL}${SEARCH_PATH}" -o "${TMP_DIR}/fake-search.body" || die "the fake's search of ${KEY_ORDERS}"
+py 'f = j("fake-read")["fields"]
+assert sorted(f) == ["status", "statuscategorychangedate"], sorted(f)
+assert f["status"] == {"name": "To Do", "statusCategory": {"key": "new"}}, f["status"]
+assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+0100", f["statuscategorychangedate"]), f["statuscategorychangedate"]
+i = j("fake-search")["issues"][0]
+assert ("fields" not in i) if sys.argv[2] == "cloud" else ("assignee" in i["fields"]), i' "${FLAVOR}" \
+  || die "the fake does not answer fields, status names or dates as Jira does"
+ok "fake: a read with ?fields= answers those fields only, status 'To Do' for key new, dates at +0100; a search without fields answers $([ "${FLAVOR}" = cloud ] && echo 'id and key only' || echo 'every navigable field')"
+
 step "Open the other tickets: an assigned one, two taken"
 CODE="$(req assignable GET "/api/jira/assignable?project=OPS&query=ada" -H "X-Forwarded-User: ${OWNER}")"
 expect_code "GET /api/jira/assignable" "${CODE}" 200 assignable

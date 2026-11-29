@@ -46,6 +46,11 @@ It serves `rest/api/3` (Cloud, Basic `email:token`) or `rest/api/2` (Data
 Center, Bearer) and nothing else: create, read, search
 (`search/jql` with `nextPageToken`, or `search` with `startAt`/`total`),
 comment, assignable people and `issueLink`. A wrong `Authorization` is a 401.
+It answers as strictly as Jira where a lenient fake would hide a Hub mistake:
+only the `fields` asked for (a Cloud `search/jql` without `fields` gives the
+`id` and `key` alone), status names unlike their category keys (`To Do`, `In
+Review`, `Closed`), dates at a `+0100` offset written without a colon, and
+HTTP/1.1 keep-alive connections. J1 checks these answers on a real ticket.
 It writes every call to an NDJSON journal (method, path, query, auth scheme,
 status, body), never the token. `POST /__admin/category|move|delete|token`
 changes a ticket or expires the token, `GET /__admin/state` dumps what it holds.

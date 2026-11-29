@@ -23,7 +23,7 @@ import json
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -47,8 +47,13 @@ lock = threading.Lock()
 state = {"token": "valid", "issues": {}, "moved": {}, "deleted": set(), "counters": {}, "comments": {}, "links": []}
 
 
+# Jira writes the server's zone, and an offset without a colon: never UTC here, so the Hub must do the arithmetic.
+ZONE = timezone(timedelta(hours=1))
+
+
 def jira_date(ms):
-    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000+0000")
+    d = datetime.fromtimestamp(ms / 1000, ZONE)
+    return d.strftime("%Y-%m-%dT%H:%M:%S.") + "%03d" % (ms % 1000) + d.strftime("%z")
 
 
 def now_ms():
@@ -62,14 +67,33 @@ def resolve(key):
     return key if key in state["issues"] and key not in state["deleted"] else None
 
 
-def view(key):
+# Status names unlike their category keys, as a workflow names them: only a comparison by key reads them right.
+STATUS_NAMES = {"new": "To Do", "indeterminate": "In Review", "done": "Closed"}
+
+
+def view(key, fields=None):
+    """The issue with the fields asked for only; None is every field, [] none (id and key alone)."""
     i = state["issues"][key]
     person = next((p for p in PEOPLE if p["accountId" if CLOUD else "name"] == i["assignee"]), None)
-    return {"id": i["id"], "key": key, "fields": {
-        "status": {"name": i["category"].title(), "statusCategory": {"key": i["category"]}},
+    every = {
+        "status": {"name": STATUS_NAMES[i["category"]], "statusCategory": {"key": i["category"]}},
         "assignee": {"displayName": person["displayName"]} if person else None,
         "statuscategorychangedate": jira_date(i["changed_ms"]),
-        "resolutiondate": jira_date(i["changed_ms"]) if i["category"] == "done" else None}}
+        "resolutiondate": jira_date(i["changed_ms"]) if i["category"] == "done" else None,
+        "summary": i["fields"].get("summary"), "labels": i["fields"].get("labels")}
+    out = {"id": i["id"], "key": key}
+    asked = every if fields is None else {f: every[f] for f in fields if f in every}
+    if asked:
+        out["fields"] = asked
+    return out
+
+
+def asked_fields(value):
+    """fields from a query string or a body: a list, a comma-separated string, or absent (None)."""
+    if value is None:
+        return None
+    names = value.split(",") if isinstance(value, str) else value
+    return None if any(n in ("*all", "*navigable") for n in names) else [n.strip() for n in names if n.strip()]
 
 
 def text_ok(body):
@@ -135,7 +159,7 @@ class H(BaseHTTPRequestHandler):
             return self.create(body)
         if m and method == "GET" and not m.group(2):
             key = resolve(m.group(1))
-            return self.reply(200, view(key)) if key else self.reply(
+            return self.reply(200, view(key, asked_fields((query.get("fields") or [None])[0]))) if key else self.reply(
                 404, {"errorMessages": ["Issue does not exist or you do not have permission to see it."], "errors": {}})
         if m and method == "POST" and m.group(2):
             key = resolve(m.group(1))
@@ -198,17 +222,21 @@ class H(BaseHTTPRequestHandler):
             return self.reply(400, {"errorMessages": [f"An issue with key '{missing[0]}' does not exist for field 'key'."]})
         keys = list(dict.fromkeys(resolve(k) for k in asked))
         size = min(args.page_size, int(body.get("maxResults") or 50))
+        # search/jql returns only the id by default; Data Center's search every navigable field.
+        fields = asked_fields(body.get("fields"))
+        if fields is None and CLOUD:
+            fields = []
         if CLOUD:
             start = int(body.get("nextPageToken") or 0)
             page = keys[start:start + size]
             more = start + size < len(keys)
-            out = {"issues": [view(k) for k in page], "isLast": not more}
+            out = {"issues": [view(k, fields) for k in page], "isLast": not more}
             if more:
                 out["nextPageToken"] = str(start + size)
             return self.reply(200, out)
         start = int(body.get("startAt") or 0)
         return self.reply(200, {"startAt": start, "maxResults": size, "total": len(keys),
-                                "issues": [view(k) for k in keys[start:start + size]]})
+                                "issues": [view(k, fields) for k in keys[start:start + size]]})
 
     def admin(self, method, op, body):
         with lock:
