@@ -28,7 +28,8 @@ records every POST.
 | C3 | 4 clean traces (two SELECTs on two tables, no finding) raise `total_io_ops` and leave the three avoidable sums unchanged |
 | C4 | the push carries the four keys on today's day object, with the API's values |
 | C5 | 4 more clean traces, a carbon-only change, make the acknowledged day dirty: the next regular round resends it with the larger `total_io_ops` and no count row |
-| C6 | a second run with no `[green]` section and the same N+1 traces has none of the four keys, in the API and in the drain push |
+| C6 | a second run with no `[green]` section and the same N+1 traces has none of the four keys, nor `avoidable_gco2_high` and `energy_models` (0.51.0), in the API and in the drain push |
+| C7 | since 0.51.0, today's day object also carries `avoidable_gco2_high`, `energy_models`, `traces_analyzed`, `traces_by_service` and the N+1 threshold and window under `thresholds`: the per-term bounds frame the mid value (`low <= avoidable_gco2 <= high`), `energy_models` is a sorted set, `traces_analyzed` counts every scored trace, no service count exceeds it, and a pushed day object carries the same values |
 
 C5 waits for the regular round, at least a minute after C4's push, instead
 of a SIGTERM: the drain flags today a gap, which would dirty the day on its

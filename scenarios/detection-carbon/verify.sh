@@ -338,6 +338,42 @@ done
 C4_AT="$(date +%s)"
 ok "page ${C4_PAGE} of ledger ${LEDGER_1} carries today's four values"
 
+step "C7 today's day object carries the 0.51.0 keys, in the API and in the push"
+# 0.51.0 adds avoidable_gco2_high, energy_models, traces_analyzed,
+# traces_by_service and the two N+1 thresholds. The bounds are per term now,
+# so they frame the mid value: low <= mid <= high.
+C7="$(python3 - "${DAY3}" "$(pushed_pages "${LEDGER_1}" "${TODAY}")" "${PLANTED}" "${CLEAN}" <<'PY'
+import json, sys
+api, pages, planted, clean = json.loads(sys.argv[1])["day"], json.loads(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+keys = ("avoidable_gco2_high", "energy_models", "traces_analyzed", "traces_by_service")
+missing = [k for k in keys if k not in api]
+if missing:
+    sys.exit("today's day object lacks %s" % ", ".join(missing))
+low, mid, high = api["avoidable_gco2_low"], api["avoidable_gco2"], api["avoidable_gco2_high"]
+if not low <= mid <= high:
+    sys.exit("bounds do not frame the mid value: %r <= %r <= %r" % (low, mid, high))
+models = api["energy_models"]
+if not models or models != sorted(set(models)):
+    sys.exit("energy_models %r is not a sorted non-empty set" % models)
+if api["traces_analyzed"] < planted + clean:
+    sys.exit("traces_analyzed %r < %d scored traces" % (api["traces_analyzed"], planted + clean))
+tbs = api["traces_by_service"]
+if not tbs or any(v > api["traces_analyzed"] for v in tbs.values()):
+    sys.exit("traces_by_service %r empty or above traces_analyzed" % tbs)
+t = api.get("thresholds", {})
+if (t.get("n_plus_one_threshold"), t.get("n_plus_one_window_ms")) != (5, 500):
+    sys.exit("thresholds carry n_plus_one %r / window %r, want 5 / 500" % (t.get("n_plus_one_threshold"), t.get("n_plus_one_window_ms")))
+pushed = [p["day"] for p in pages if p["day"] is not None
+          and all(p["day"].get(k) == api[k] for k in keys)
+          and p["day"].get("thresholds", {}).get("n_plus_one_threshold") == 5]
+if not pushed:
+    sys.exit("no pushed day object carries the API's 0.51.0 values")
+print("%.3e %.3e %.3e %s %d %d" % (low, mid, high, ",".join(models), api["traces_analyzed"], len(tbs)))
+PY
+)" || die "C7 ${C7:-check failed} (the keys arrive in 0.51.0)"
+read -r C7_LOW C7_MID C7_HIGH C7_MODELS C7_TRACES C7_SERVICES <<< "${C7}"
+ok "low ${C7_LOW} <= mid ${C7_MID} <= high ${C7_HIGH}, models ${C7_MODELS}, ${C7_TRACES} traces over ${C7_SERVICES} service(s), N+1 5 / 500 ms, pushed alike"
+
 step "C5 a carbon-only change resends the day at the next regular round"
 PAGES_BEFORE="$(pushed_pages "${LEDGER_1}" "${TODAY}" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))")"
 post "${TMP_DIR}/clean2.pb"
@@ -388,7 +424,7 @@ done
 sleep 2
 DAY6="$(api_day)" || die "C6 /api/detections unreadable"
 stop_daemon  # the drain pushes today's day object
-C6="$(python3 - "${DAY6}" "$(pushed_pages "${LEDGER_2}" "${TODAY}")" "${PLANTED}" ${KEYS} <<'PY'
+C6="$(python3 - "${DAY6}" "$(pushed_pages "${LEDGER_2}" "${TODAY}")" "${PLANTED}" ${KEYS} avoidable_gco2_high energy_models <<'PY'
 import json, sys
 got, pages, planted, keys = json.loads(sys.argv[1]), json.loads(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
 if got["planted"] != planted or got["day"] is None:
@@ -419,7 +455,8 @@ ok "ledger ${LEDGER_2}: API and ${C6} pushed day object(s) without the four keys
   echo "| C3 | clean batch | total_io_ops ${C1_TOTAL} -> ${C3_TOTAL}, avoidable sums unchanged |"
   echo "| C4 | push carries the API's four values | page ${C4_PAGE} of ledger ${LEDGER_1} |"
   echo "| C5 | carbon-only change resent at the next regular round | total_io_ops ${C5_TOTAL}, 0 count rows, ${C5_WAIT} s after C4 |"
-  echo "| C6 | green off | no key in the API nor in ${C6} pushed day object(s) |"
+  echo "| C7 | 0.51.0 keys in the API and the push | low ${C7_LOW} <= ${C7_MID} <= high ${C7_HIGH}, ${C7_MODELS}, ${C7_TRACES} traces, ${C7_SERVICES} service(s), N+1 5 / 500 ms |"
+  echo "| C6 | green off | no carbon key (the four, avoidable_gco2_high, energy_models) in the API nor in ${C6} pushed day object(s) |"
   echo ""
   echo "Verdict: **PASS**"
 } > "${REPORT}"
