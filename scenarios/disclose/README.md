@@ -61,6 +61,12 @@ committed fixtures.
    exits 2 without a report because the fixtures' archive starts on
    2026-06-05, and an internal one warns. The official legs of sub-tests 3, 6
    and 7 declare a custom period from 2026-06-05 for that reason.
+9. **carbon bounds** (0.51.0+): bounds are published together or not at
+   all. The window analyzed in sub-test 5 has no canonical tier, which only
+   the daemon computes at archive time, and the v0.8.2 fixtures predate the
+   bounds: both schema v1.9 periods omit the six fields, with a disclaimer
+   starting "Carbon bounds are omitted". The published case runs on a
+   daemon archive in `alumet-db-waste` (`B-disclose-bounds`).
 
 ## Fixtures
 

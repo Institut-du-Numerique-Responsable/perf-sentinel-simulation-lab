@@ -16,7 +16,7 @@
 #   - reports-thr50.ndjson  operator threshold 50, canonical 2 (same workload;
 #                           n+1 reclassified to redundant at the high threshold)
 #
-# 8 sub-tests run inside the perf-sentinel image under validation:
+# 9 sub-tests run inside the perf-sentinel image under validation:
 #
 #   1. recognized schema + tiers: schema_version is perf-sentinel-report/v1.x,
 #      canonical threshold == 2, operational threshold == 5, both tiers
@@ -49,6 +49,10 @@
 #   8. archive reach (0.28.0+): official disclose refuses a period whose first
 #      day precedes the oldest archived window (exit 2, no report), internal
 #      warns. The official legs above use a period the fixtures do reach.
+#   9. carbon bounds (0.51.0+, schema v1.9): a window `analyze` writes has no
+#      canonical tier and the v0.8.2 fixtures predate the bounds, so both
+#      periods omit the six fields together, with the disclaimer. The
+#      published case runs on a daemon archive in alumet-db-waste.
 #
 # Fixtures under fixtures/:
 #   - reports-thr5.ndjson, reports-thr50.ndjson, org-config.toml
@@ -506,6 +510,47 @@ if [ "${GAP_OFFICIAL_RC}" = "2" ] && [ ! -e "${TMP_DIR}/out-gap-official.json" ]
 else
   note="official rc=${GAP_OFFICIAL_RC}, internal rc=${GAP_INTERNAL_RC}, see ${TMP_DIR}/gap-*.err"
   fail "${note}"; record "8. archive must reach the period start" FAIL "${note}"
+fi
+
+# === Sub-test 9: carbon bounds omitted where a window cannot be summed (v1.9) ===
+# Bounds are published together or not at all. A window `analyze` writes has
+# no canonical tier (only the daemon computes it at archive time), and the
+# v0.8.2 fixtures predate the bounds: both periods omit the six fields and say
+# so. The published case runs on a daemon archive in alumet-db-waste
+# (B-disclose-bounds).
+step "9. carbon bounds: omitted, with the disclaimer, on windows that cannot be summed"
+note="$(python3 - "${TMP_DIR}" <<'PY'
+import json, pathlib, sys
+
+tmp = pathlib.Path(sys.argv[1])
+def load(name):
+    p = tmp / name
+    return json.loads(p.read_text()) if p.is_file() else None
+
+six = ("total_carbon_kgco2eq_low", "total_carbon_kgco2eq_high",
+       "estimated_optimization_potential_kgco2eq_low", "estimated_optimization_potential_kgco2eq_high")
+checks = {}
+for label, name in (("analyze window", "out-transport-pure.json"), ("v0.8.2 archive", "out-thr5.json")):
+    r = load(name)
+    if r is None:
+        print("disclose produced no report for the %s" % label); sys.exit(1)
+    checks[label + ": schema v1.9"] = r.get("schema_version") == "perf-sentinel-report/v1.9"
+    checks[label + ": no bound"] = not any(k in r["aggregate"] for k in six)
+    checks[label + ": no model nor table"] = "uncertainty_model" not in r["methodology"] \
+        and "uncertainty_factors" not in r["methodology"]
+    checks[label + ": disclaimer"] = any(d.startswith("Carbon bounds are omitted")
+        for d in r.get("notes", {}).get("disclaimers", []))
+bad = [k for k, v in checks.items() if not v]
+if bad:
+    print("failed: " + ", ".join(bad)); sys.exit(1)
+print("analyze window and v0.8.2 archive: none of the six fields, omission disclaimer")
+PY
+)" || true
+if [ -n "${note}" ] && [[ "${note}" != failed:* ]] && [[ "${note}" != disclose* ]]; then
+  ok "${note}"; record "9. carbon bounds omitted (v1.9)" PASS "${note}"
+else
+  fail "carbon bounds assertion failed (${note:-no report})"
+  record "9. carbon bounds omitted (v1.9)" FAIL "${note:-no report}"
 fi
 
 # === Aggregate verdict + report ===

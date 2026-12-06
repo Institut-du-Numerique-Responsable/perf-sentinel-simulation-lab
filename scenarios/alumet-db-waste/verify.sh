@@ -583,6 +583,40 @@ PY
       else
         assert_fail "B-disclose-published" "disclose publish/exclusion invariant failed (${bout})"
       fi
+      # 0.51.0: the daemon archives per-term bounds, so the period publishes
+      # the four aggregate bounds around their figures, the model and its
+      # factor table, the measured host row (x1 below, x2 above) included.
+      if bnd="$(python3 - "${TMP_DIR}/b-disclosure.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1])); a = r.get("aggregate") or {}; m = r.get("methodology") or {}
+six = ("total_carbon_kgco2eq_low", "total_carbon_kgco2eq_high",
+       "estimated_optimization_potential_kgco2eq_low", "estimated_optimization_potential_kgco2eq_high")
+rows = {f.get("term"): f for f in m.get("uncertainty_factors") or []}
+host = rows.get("host_measured_alumet") or {}
+checks = {
+  "schema v1.9": r.get("schema_version") == "perf-sentinel-report/v1.9",
+  "four bounds": all(k in a for k in six),
+  "low <= total <= high": all(k in a for k in six)
+      and a["total_carbon_kgco2eq_low"] <= a["total_carbon_kgco2eq"] <= a["total_carbon_kgco2eq_high"],
+  "low <= potential <= high": all(k in a for k in six)
+      and a["estimated_optimization_potential_kgco2eq_low"] <= a["estimated_optimization_potential_kgco2eq"]
+      <= a["estimated_optimization_potential_kgco2eq_high"],
+  "model": m.get("uncertainty_model") == "ghg_lognormal_bounds_v1",
+  "factor table": len(rows) > 0 and all(f.get("basis") in ("sourced", "judgement") for f in rows.values()),
+  "measured host row x1 / x2": (host.get("low_factor"), host.get("high_factor")) == (1.0, 2.0),
+  "no omission disclaimer": not any(d.startswith("Carbon bounds are omitted")
+      for d in (r.get("notes") or {}).get("disclaimers", [])),
+}
+bad = [k for k, v in checks.items() if not v]
+if bad: print("FAILED: " + ", ".join(bad)); sys.exit(1)
+print("total %.3e in [%.3e, %.3e] kgCO2eq, %d factor rows" % (
+    a["total_carbon_kgco2eq"], a["total_carbon_kgco2eq_low"], a["total_carbon_kgco2eq_high"], len(rows)))
+PY
+      )"; then
+        assert_pass "B-disclose-bounds" "daemon archive publishes its carbon bounds (${bnd}), measured host row x1 / x2"
+      else
+        assert_fail "B-disclose-bounds" "carbon bounds of the daemon archive (${bnd})"
+      fi
     else
       record_skip "B-disclose-published" "disclose over the archive failed: $(tail -1 "${TMP_DIR}/b-disclose.err")"
     fi
