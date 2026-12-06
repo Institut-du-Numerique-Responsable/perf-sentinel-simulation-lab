@@ -31,6 +31,13 @@ asserts the output TOML contains `[calibration]`, `[calibration.services]`,
 and at least one `<service> = { factor = ..., measured_energy_per_op_kwh = ... }`
 entry.
 
+Since 0.51.0 it also asserts the weighted proxy: the file declares
+`per_operation_coefficients = true`, each service records `total_ops`,
+`total_energy_kwh` and `mean_weight`, its `factor` equals
+`total_energy_kwh / (base_energy_per_io_op_kwh x total_ops x mean_weight)`
+within 1 %, and every service calibrated on fewer than 1000 ops is named
+in the stderr warning.
+
 ## Limitations
 
 `calibrate` is for energy coefficients, not anti-pattern thresholds

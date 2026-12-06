@@ -98,6 +98,35 @@ if [ "${verdict}" != "FAIL" ]; then
     if [ "${SERVICES_CALIBRATED}" -ge 1 ]; then
       verdict="PASS"
       ok "calibration TOML well-formed, ${SERVICES_CALIBRATED} services calibrated"
+      step "0.51.0 weighted proxy: the file records its weighting and each factor is energy over the weighted proxy"
+      # factor = total_energy_kwh / (base x total_ops x mean_weight), and a
+      # service calibrated on fewer than 1000 ops is named on stderr.
+      if WEIGHTED="$(python3 - "${TMP_DIR}/calibration.toml" "${TMP_DIR}/calibrate.log" <<'PY'
+import re, sys, tomllib
+cal = tomllib.load(open(sys.argv[1], "rb"))["calibration"]
+log = open(sys.argv[2], encoding="utf-8", errors="replace").read()
+if cal.get("per_operation_coefficients") is not True:
+    sys.exit("per_operation_coefficients is %r, want true (the default)" % cal.get("per_operation_coefficients"))
+base = cal["base_energy_per_io_op_kwh"]
+notes = []
+for name, svc in cal["services"].items():
+    missing = [k for k in ("total_ops", "total_energy_kwh", "mean_weight") if k not in svc]
+    if missing:
+        sys.exit("%s lacks %s" % (name, ", ".join(missing)))
+    want = svc["total_energy_kwh"] / (base * svc["total_ops"] * svc["mean_weight"])
+    if abs(svc["factor"] - want) > 0.01 * want + 0.005:
+        sys.exit("%s factor %r, want %.4g from its totals" % (name, svc["factor"], want))
+    if svc["total_ops"] < 1000 and ("service '%s' was calibrated on %d ops" % (name, svc["total_ops"])) not in log:
+        sys.exit("%s calibrated on %d ops without the stderr warning" % (name, svc["total_ops"]))
+    notes.append("%s %.1fx on %d ops, mean weight %.3f" % (name, svc["factor"], svc["total_ops"], svc["mean_weight"]))
+print("; ".join(notes))
+PY
+)"; then
+        ok "${WEIGHTED}"
+      else
+        verdict="FAIL"
+        color_red "    fail: ${WEIGHTED:-weighted proxy check failed}"
+      fi
     else
       verdict="FAIL"
       color_red "    fail: no service entries in calibration.toml"
