@@ -376,7 +376,7 @@ PY
 ok "${S3}"
 
 step "S4 today's thresholds carry the configured knobs"
-WANT_THRESHOLDS="{\"slow_query_threshold_ms\":${SLOW_MS},\"slow_http_threshold_ms\":${SLOW_MS},\"max_fanout\":30,\"chatty_threshold\":25,\"pool_saturation_threshold\":12,\"serialized_min_calls\":4}"
+WANT_THRESHOLDS="{\"slow_query_threshold_ms\":${SLOW_MS},\"slow_http_threshold_ms\":${SLOW_MS},\"max_fanout\":30,\"chatty_threshold\":25,\"pool_saturation_threshold\":12,\"serialized_min_calls\":4,\"n_plus_one_threshold\":5,\"n_plus_one_window_ms\":500}"
 S4="$(python3 - "${VIEW3}" "${WANT_THRESHOLDS}" <<'PY'
 import json, sys
 day, want = json.loads(sys.argv[1])["day"], json.loads(sys.argv[2])

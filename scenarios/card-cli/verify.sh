@@ -539,6 +539,48 @@ for leg in "gb-meal gb meal 1 refused unknown_equivalence -" "us-tgv us tgv_km 1
 done
 ok "a row of another country: unknown_equivalence exit 1; country de: input_error malformed_input field equivalence_country exit 3; nothing written"
 
+step "K10 format 2: the card signs both CO2 bounds, an input without the high one is refused, a v1 card still verifies"
+# 0.51.0 renders format 2: the payload carries v 2 and co2_high_ug beside
+# co2_low_ug, the two together and high >= low. A card of format 1, frozen in
+# the engine repo, keeps verifying.
+python3 - "${FIXTURES}/story.json" "${TMP_DIR}" <<'PY'
+import json, sys
+card = json.load(open(sys.argv[1]))
+no_high = json.loads(json.dumps(card)); del no_high["figures"]["co2_high_ug"]
+json.dump(no_high, open(sys.argv[2] + "/no-high.json", "w"))
+inverted = json.loads(json.dumps(card)); inverted["figures"]["co2_high_ug"] = card["figures"]["co2_low_ug"] - 1
+json.dump(inverted, open(sys.argv[2] + "/inverted.json", "w"))
+PY
+mkdir -p "${TMP_DIR}/k10-refused" "${TMP_DIR}/k10"
+for bad in no-high inverted; do
+  run card render --input "${TMP_DIR}/${bad}.json" --signing-key "${KEY}" --out-dir "${TMP_DIR}/k10-refused" --format svg
+  [ "${RC}" = "3" ] || die "K10 ${bad} exit ${RC}, want 3: ${OUT}"
+  expect "K10 ${bad}" '{"result":"input_error","reason":"malformed_input"}'
+done
+[ -z "$(ls -A "${TMP_DIR}/k10-refused")" ] || die "K10 a refused render wrote $(ls -A "${TMP_DIR}/k10-refused" | tr '\n' ' ')"
+run card render --input "${FIXTURES}/story.json" --signing-key "${KEY}" --out-dir "${TMP_DIR}/k10" --format svg
+[ "${RC}" = "0" ] || die "K10 story render exit ${RC}: ${OUT}"
+K10_SIGNED="$(python3 - "${TMP_DIR}/k10/card.svg" "${FIXTURES}/story.json" <<'PY'
+import base64, json, re, sys
+svg = open(sys.argv[1], encoding="utf-8").read()
+payload = json.loads(re.findall(r'<metadata id="perf-sentinel-card">(.*?)</metadata>', svg, re.S)[0])["payload"]
+signed = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+want = json.load(open(sys.argv[2]))["figures"]
+got = signed["figures"]
+if signed.get("v") != 2:
+    sys.exit("payload v %r, want 2" % signed.get("v"))
+if (got.get("co2_low_ug"), got.get("co2_high_ug")) != (want["co2_low_ug"], want["co2_high_ug"]):
+    sys.exit("signed bounds %r / %r, want the input's" % (got.get("co2_low_ug"), got.get("co2_high_ug")))
+print("v 2, co2 %d to %d ug" % (got["co2_low_ug"], got["co2_high_ug"]))
+PY
+)" || die "K10 ${K10_SIGNED:-payload check failed}"
+V1_CARD="${PERF_SENTINEL_REPO_PATH}/tests/fixtures/card/v1/story.svg"
+[ -f "${V1_CARD}" ] || die "K10 frozen v1 card missing at ${V1_CARD}"
+run verify-card "${V1_CARD}"
+[ "${RC}" = "0" ] || die "K10 verify-card on the v1 card exit ${RC}: ${OUT}"
+expect "K10 v1 card" '{"integrity":"ok","content":"intact","level":1}'
+ok "${K10_SIGNED}; no high bound and high < low: input_error exit 3, nothing written; frozen v1 card: integrity ok, content intact"
+
 {
   echo "# Scenario: ${SCENARIO}"
   echo ""
@@ -555,6 +597,7 @@ ok "a row of another country: unknown_equivalence exit 1; country de: input_erro
   echo "| K7 | C3 broken | \`${K7A}\` exit 1, \`${K7B}\` exit 3, nothing written |"
   echo "| K8 | --online via a fake DoH and well-known | DNS only and both: level 2; revoked: key_revoked exit 1; DoH 500: binding_check_failed / binding_partial exit 4; retouched: no request |"
   echo "| K9 | one card per country (0.40.0) | fr meal, gb gb_car_km, us us_car_mile signed with their source; us 800 g 2 miles, us 700 g and gb 70 g none; tgv_km on request; another country's row exit 1, country de exit 3 |"
+  echo "| K10 | format 2 | ${K10_SIGNED}; no high bound and high < low refused, exit 3, nothing written; frozen v1 card intact |"
   echo ""
   echo "Verdict: **PASS**"
 } > "${REPORT}"

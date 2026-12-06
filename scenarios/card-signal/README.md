@@ -35,7 +35,7 @@ moves and a detection push happens.
 | S1 | run 1, the Hub replies without `watch`: one trace with 3 SELECTs of one template at 400 ms gives one `slow_sql:cs-planted:...` signature, the one to watch |
 | S2 | run 1, after an accepted reply without `watch`: 4 traces with that template at 100 ms and at exactly 250 ms (8 runs) give no `below_threshold_passes`, in the API and in the drain push |
 | S3 | run 2, the Hub replies `watch: [S1]`: the same 8 runs give today's row for S1 with `detections: 0` and `below_threshold_passes: 8` (one per span, the one at the threshold included) |
-| S4 | today's `thresholds` is exactly `{"slow_query_threshold_ms":250,"slow_http_threshold_ms":250,"max_fanout":30,"chatty_threshold":25,"pool_saturation_threshold":12,"serialized_min_calls":4}` |
+| S4 | today's `thresholds` is exactly `{"slow_query_threshold_ms":250,"slow_http_threshold_ms":250,"max_fanout":30,"chatty_threshold":25,"pool_saturation_threshold":12,"serialized_min_calls":4,"n_plus_one_threshold":5,"n_plus_one_window_ms":500}`, the two N+1 keys since 0.51.0 (defaults, the scenario leaves them) |
 | S5 | the regular push of run 2 carries the S3 row and the S4 thresholds |
 | S6 | run 3 after a SIGTERM and a new start, the Hub answering 503 on the detection route: the push reached it, 8 more runs give no row for S1 |
 | S7 | run 3, the Hub accepts again with `watch: [S1]`: 8 more runs give `detections: 0`, `below_threshold_passes: 8` |
