@@ -327,7 +327,7 @@ metadata:
   labels:
     app.kubernetes.io/name: perf-sentinel-daemon
     app.kubernetes.io/part-of: perf-sentinel-lab
-    app.kubernetes.io/version: "0.50.1"
+    app.kubernetes.io/version: "0.50.3"
 spec:
   replicas: 1
   strategy:
@@ -340,7 +340,7 @@ spec:
       labels:
         app.kubernetes.io/name: perf-sentinel-daemon
         app.kubernetes.io/part-of: perf-sentinel-lab
-        app.kubernetes.io/version: "0.50.1"
+        app.kubernetes.io/version: "0.50.3"
     spec:
       automountServiceAccountToken: false
       # UID 65534 matches the upstream perf-sentinel scratch image USER.
@@ -353,7 +353,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: perf-sentinel
-          image: ghcr.io/institut-du-numerique-responsable/perf-sentinel@sha256:9799c0fd21ddbf6dba5faa21672030e5ee2771d9859a1fa301be666745947fcd  # 0.50.1
+          image: ghcr.io/institut-du-numerique-responsable/perf-sentinel@sha256:ad1cb8424a44784a210833ed74a8d34774e87c1e2b44ac17951fb6edb45baab1  # 0.50.3
           imagePullPolicy: IfNotPresent
           args:
             - watch
