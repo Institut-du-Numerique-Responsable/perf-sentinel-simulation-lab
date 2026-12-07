@@ -400,6 +400,9 @@ step "H0 phase 0: cards off"
 start_daemon
 start_hub
 HUB_VERSION="$(curl -fsS "${HUB_URL}/api/status" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version", "?"))')"
+# Engine 0.51.0 signs the CO2 as a low to high pair, which Hub 0.26.0 sends whole or not at all.
+CO2_RANGE="$(python3 -c 'import sys; v = lambda s: tuple(int(x) for x in s.split("-")[0].split("."))
+print("yes" if v(sys.argv[1]) >= (0, 51, 0) and v(sys.argv[2]) >= (0, 26, 0) else "no")' "${BIN_VERSION}" "${HUB_VERSION}" 2>/dev/null || echo no)"
 CODE="$(req h0-status GET /api/status -H "X-Forwarded-User: ${USER_ID}")"
 expect_code "H0 status" "${CODE}" 200 h0-status
 [ "$(py 'print("cards" in j("h0-status"))')" = "False" ] || die "H0 /api/status carries cards with cards off: $(cat "${TMP_DIR}/h0-status.body")"
@@ -469,6 +472,7 @@ def day(d):
             "shed_traces": 0, "ingest_rejected": 0, "sampling_rate": 1.0,
             "avoidable_gco2": 2.3e-06 * 25 if d < done else 0.0,
             "avoidable_gco2_low": 1.15e-06 * 25 if d < done else 0.0,
+            "avoidable_gco2_high": 4.6e-06 * 25 if d < done else 0.0,
             "avoidable_io_ops": 25 if d < done else 0, "total_io_ops": 600}
 pages = [
     {"ledger_id": "6c0ffee0-0000-4000-8000-00000000c4d1", "started_ms": first * DAY - 3_600_000,
@@ -650,20 +654,38 @@ for fmt in png svg jxl pdf; do
     [ "$(hdr h4-svg Content-Security-Policy)" = "default-src 'none'; sandbox" ] || die "H4 the SVG CSP is '$(hdr h4-svg Content-Security-Policy)'"
   fi
   V="$(verify_card "${TMP_DIR}/cards/card1.${fmt}")"
-  python3 - "${V}" "${DOMAIN}" "${W_FROM_ISO}" "${W_TO_ISO}" "${P_FROM_ISO}" "${P_TO_ISO}" "${CITED}" "${WANT_BEFORE}" <<'PY' || die "H4 verify-card ${fmt}: ${V}"
-import json, sys
+  python3 - "${V}" "${DOMAIN}" "${W_FROM_ISO}" "${W_TO_ISO}" "${P_FROM_ISO}" "${P_TO_ISO}" "${CITED}" "${WANT_BEFORE}" "${CO2_RANGE}" "${TMP_DIR}/cards/card1.${fmt}" <<'PY' || die "H4 verify-card ${fmt}: ${V}"
+import base64, json, re, sys
 rc, line = sys.argv[1].split(" ", 1)
 v = json.loads(line)
-dom, wf, wt, pf, pt, cited, before = sys.argv[2:]
+dom, wf, wt, pf, pt, cited, before, ranged, file = sys.argv[2:]
 f = v["figures"]
 assert rc == "0", rc
 assert (v["integrity"], v["content"], v["level"], v["domain"]) == ("ok", "intact", 1, dom), v
 assert f["angle"] == "story" and (f["period"]["from"], f["period"]["to"]) == (wf, wt), f
 assert (f["before_fix_period"]["from"], f["before_fix_period"]["to"]) == (pf, pt), f
 assert (f["cited_ops"], f["before_fix_ops"]) == (int(cited), int(before)), f
+if file.endswith(".svg"):
+    # verify-card prints the compact figures, which carry no CO2: the full payload in the SVG's
+    # envelope, whose signature verify-card just checked, does.
+    env = json.loads(re.search(r'<metadata id="perf-sentinel-card">(.*?)</metadata>', open(file).read(), re.S).group(1))
+    raw = env["payload"]
+    full = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+    def co2(o):
+        if isinstance(o, dict):
+            if "co2_low_ug" in o or "co2_high_ug" in o:
+                return o.get("co2_low_ug"), o.get("co2_high_ug")
+            return next((r for r in map(co2, o.values()) if r), None)
+        return None
+    pair = co2(full)
+    # The week before: 7 days of 25 extra I/O at 1.15e-06 g (low) and 4.6e-06 g (high) per I/O, in µg.
+    if ranged == "yes":
+        assert pair and abs(pair[0] - 201.25) <= 1 and abs(pair[1] - 805) <= 1, full
+    else:  # an engine before 0.51.0 or a Hub before 0.26.0 signs no high bound
+        assert not pair or pair[1] is None, full
 PY
 done
-ok "png, svg, jxl, pdf: 200 with type, filename, no-store, nosniff (SVG CSP sandboxed); verify-card exit 0, intact, level 1, ${CITED} cited, ${WANT_BEFORE} before"
+ok "png, svg, jxl, pdf: 200 with type, filename, no-store, nosniff (SVG CSP sandboxed); verify-card exit 0, intact, level 1, ${CITED} cited, ${WANT_BEFORE} before, CO2 pair: ${CO2_RANGE}"
 
 step "H9 equivalence countries: us by setting, gb by request, de refused"
 CODE="$(req h9-options GET "/api/cards/options?period=week&at=${W_FROM_ISO}" -H "X-Forwarded-User: ${USER_ID}")"

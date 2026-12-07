@@ -409,6 +409,38 @@ hub_holds "${SIG_ORDERS}" "${SIG_INVOICES}" "${SIG_CARTS}" "${SIG_USERS}" "${SIG
 ok "the Hub holds the six findings"
 
 # --- J1 ------------------------------------------------------------------------
+# Hub 0.26.0 reads a ticket's carbon over the seven UTC days up to today, no longer eight, and writes it
+# as the recap does: the range and its basis, "at least" while a source sends no coefficient. A previous
+# instance's page prices the /api/orders N+1 on day TODAY-6, inside the window, and on day TODAY-7, just
+# outside it; today's daemon (no [green]) sends no coefficient.
+CARBON_TEXT=""
+if python3 -c 'import sys; v = lambda s: tuple(int(x) for x in s.split("-")[0].split("."))
+sys.exit(0 if v(sys.argv[1]) >= (0, 26, 0) else 1)' "${HUB_VERSION}" 2>/dev/null; then
+  step "Push the priced days a previous instance would have pushed for days $((TODAY - 7)) and $((TODAY - 6))"
+  python3 - "${SIG_ORDERS}" "${TODAY}" > "${TMP_DIR}/priced.json" <<'PY'
+import json, sys, uuid
+sig, today = sys.argv[1], int(sys.argv[2])
+# Day -7 (outside): 6, 4 and 9 g. Day -6 (inside): 3, 2 and 5 g. Ten extra I/O each.
+def day(d, g, low, high):
+    return {"day": d, "sealed": True, "gap": False, "overflow_detections": 0, "overflow_extra_io_ops": 0,
+            "shed_traces": 0, "ingest_rejected": 0, "sampling_rate": 1.0, "avoidable_gco2": g,
+            "avoidable_gco2_low": low, "avoidable_gco2_high": high, "energy_models": ["io_proxy_v3"],
+            "avoidable_io_ops": 10, "total_io_ops": 20}
+print(json.dumps({
+    "ledger_id": str(uuid.uuid4()), "started_ms": (today - 7) * 86_400_000 + 3_600_000,
+    "current_day": today - 6, "oldest_day": today - 7, "sealed_through": today - 6, "next_after": None,
+    "counts": [{"day": today - d, "signature": sig, "detections": 2, "extra_io_ops": 10} for d in (7, 6)],
+    "days": [day(today - 7, 6.0, 4.0, 9.0), day(today - 6, 3.0, 2.0, 5.0)],
+}))
+PY
+  CODE="$(req priced POST "/api/import/detections?source_id=${SOURCE}" -H "X-API-Key: ${IMPORT_KEY}" \
+    -H 'Content-Type: application/json' --data-binary @"${TMP_DIR}/priced.json")"
+  case "${CODE}" in 2*) ;; *) die "the priced page import answered ${CODE}: $(head -c 400 "${TMP_DIR}/priced.body")" ;; esac
+  # Day -6 alone, the range of its priced day; with day -7 it would read 6 g to 14 g.
+  CARBON_TEXT="at least 2 g to 5 g CO2e, estimate, from the I/O proxy, uncertainty ×/÷10, 1 source without a coefficient on 1 day"
+  ok "days $((TODAY - 7)) and $((TODAY - 6)) priced for ${SIG_ORDERS%%:*} (HTTP ${CODE})"
+fi
+
 step "J1 Take creates one ticket"
 CODE="$(jira_write j1 "{\"signature\":\"${SIG_ORDERS}\",\"mode\":\"take\"}")"
 case "${CODE}" in 404|405) die "J1 POST /api/actions/jira is a ${CODE}: Hub ${HUB_VERSION} has no Jira link" ;; esac
@@ -430,11 +462,12 @@ checks = {
     "the flavor text format": (isinstance(desc, dict) and desc.get("type") == "doc") if cloud else isinstance(desc, str),
     "the signature in the text": sys.argv[3] in text(desc),
     "taken by alice": "Taken from Perf Sentinel Hub by " + sys.argv[5] in text(desc),
+    "the carbon of seven days": sys.argv[6] in text(desc) if sys.argv[6] else "CO2e" not in text(desc),
     "no assignee": "assignee" not in i,
 }
 bad = [k for k, v in checks.items() if not v]
-print("; ".join(bad) or "ok")' "${KEY_ORDERS}" "${SIG_ORDERS}" "${FLAVOR}" "${OWNER}")"
-[ "${J1}" = "ok" ] || die "J1 the ticket in Jira: ${J1}"
+print("; ".join(bad) or "ok")' "${KEY_ORDERS}" "${SIG_ORDERS}" "${FLAVOR}" "${OWNER}" "${CARBON_TEXT}")"
+[ "${J1}" = "ok" ] || die "J1 the ticket in Jira: ${J1} ($(py 'print(text(fake()["issues"][sys.argv[2]]["fields"]["description"]))' "${KEY_ORDERS}" | grep -i co2e))"
 CODE="$(jira_write j1-again "{\"signature\":\"${SIG_ORDERS}\",\"mode\":\"take\"}")"
 expect_code "J1 a second take" "${CODE}" 409 j1-again
 py 'assert j("j1-again")["code"] == "action_linked", j("j1-again")' || die "J1 the second take: $(cat "${TMP_DIR}/j1-again.body")"
@@ -755,7 +788,7 @@ CALLS="$(py 'print(len(journal()))')"
   echo ""
   echo "| id | check | result |"
   echo "|---|---|---|"
-  echo "| J1 | Take creates a ticket | 201 ${KEY_ORDERS}, one Task in OPS, label perf-sentinel; second take 409 action_linked |"
+  echo "| J1 | Take creates a ticket | 201 ${KEY_ORDERS}, one Task in OPS, label perf-sentinel, carbon \"${CARBON_TEXT:-none}\"; second take 409 action_linked |"
   echo "| J2 | indeterminate read | ${KEY_INVOICES} (assigned to Ada) todo to in_progress by jira:${KEY_INVOICES} |"
   echo "| J3 | one contradicted comment after the grace | ${KEY_ORDERS}: '${J3_TEXT}', none at the next pass |"
   echo "| J4 | a twin seen after the link joins, one seen before does not | ${SIG_TWIN%%:*} member of the /api/orders action, by jira-sync; the /api/invoices twin apart, take 409 jira_twin_linked |"

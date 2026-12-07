@@ -22,6 +22,9 @@
 #   H6 perf_sentinel_hub_detection_reads_total counts the poll's passes.
 #   H7 from a 0.50.0 daemon and a 0.22.0 Hub, every ledger of hdv-poll (the
 #      split poll) and of hdv-push (the by-grouping push) is stored split.
+#   H8 from a 0.51.0 daemon and a 0.26.0 Hub, both routes store the day's
+#      traces, its traces per service (detection_day_services) and its N+1
+#      threshold and window as the daemon counts them.
 #
 # On Hub 0.8.5 the windowed read carries no `detections` and H1 fails.
 set -euo pipefail
@@ -412,6 +415,47 @@ else
   ok "H7 not applicable: daemon ${BIN_VERSION}, Hub ${HUB_VERSION}"
 fi
 
+step "H8 both routes store the day's traces, per service, and the N+1 threshold"
+DAYS="n/a"
+if python3 -c 'import sys; v = lambda s: tuple(int(x) for x in s.split("-")[0].split("."))
+sys.exit(0 if v(sys.argv[1]) >= (0, 51, 0) and v(sys.argv[2]) >= (0, 26, 0) else 1)' "${BIN_VERSION}" "${HUB_VERSION}" 2>/dev/null; then
+  # day_check SOURCE PORT: "ok <traces> <threshold>" once the Hub's row for the daemon's current ledger
+  # and day equals the daemon's own, else both sides.
+  day_check() {
+    curl -fsS "http://127.0.0.1:$2/api/detections?limit=5000" | python3 -c '
+import json, sqlite3, sys
+db, src, k = sys.argv[1], sys.argv[2], int(sys.argv[3])
+p = json.load(sys.stdin)
+d = max(p["days"], key=lambda x: x["day"])
+t = d.get("thresholds") or {}
+want = (d.get("traces_analyzed"), t.get("n_plus_one_threshold"), t.get("n_plus_one_window_ms"),
+        d.get("traces_by_service") or {})
+con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+row = con.execute("SELECT traces_analyzed, n_plus_one_threshold, n_plus_one_window_ms FROM detection_days"
+                  " WHERE source_id = ? AND ledger_id = ? AND day = ?", (src, p["ledger_id"], d["day"])).fetchone()
+svc = dict(con.execute("SELECT service, traces FROM detection_day_services"
+                       " WHERE source_id = ? AND ledger_id = ? AND day = ?", (src, p["ledger_id"], d["day"])).fetchall())
+got = (*(row or (None, None, None)), svc)
+# n_plus_one_min_occurrences = 5 in both daemons: the threshold the day must carry.
+if want[0] and want[1] == 5 and want[2] and want[3].get("hdv-planted", 0) >= k and got == want:
+    print("ok", want[0], want[1])
+else:
+    print("daemon", want, "hub", got)
+' "${TMP_DIR}/hub.db" "$1" "${K2}" 2>&1
+  }
+  for _ in $(seq 1 30); do
+    POLL_DAY="$(day_check hdv-poll "${A_HTTP}")"; PUSH_DAY="$(day_check hdv-push "${B_HTTP}")"
+    case "${POLL_DAY} ${PUSH_DAY}" in "ok "*" ok "*) break ;; esac
+    sleep 1
+  done
+  case "${POLL_DAY}" in ok\ *) ;; *) die "H8 hdv-poll: ${POLL_DAY}" ;; esac
+  case "${PUSH_DAY}" in ok\ *) ;; *) die "H8 hdv-push: ${PUSH_DAY}" ;; esac
+  DAYS="hdv-poll ${POLL_DAY#ok }, hdv-push ${PUSH_DAY#ok } (traces, N+1 threshold)"
+  ok "stored as the daemons count them: ${DAYS}"
+else
+  ok "H8 not applicable: daemon ${BIN_VERSION}, Hub ${HUB_VERSION}"
+fi
+
 {
   echo "# Scenario: ${SCENARIO}"
   echo ""
@@ -427,6 +471,7 @@ fi
   echo "| H5 | unwindowed read | no detection field |"
   echo "| H6 | /metrics | ${READS_OK} ok passes for hdv-poll |"
   echo "| H7 | ledger form by route | ${FORMS} |"
+  echo "| H8 | day traces and N+1 threshold by route | ${DAYS} |"
   echo ""
   echo "Verdict: **PASS**"
 } > "${REPORT}"

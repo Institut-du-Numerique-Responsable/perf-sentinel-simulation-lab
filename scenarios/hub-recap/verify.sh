@@ -393,6 +393,27 @@ python3 -c 'import sys; sys.exit(0 if abs(float(sys.argv[1]) - float(sys.argv[2]
   || die "R1 the Hub serves ${R1_CO2} g, the daemon's coefficient gives ${WANT_CO2} g"
 ok "rank ${R1_RANK}, ${R1_IO} avoidable I/O, ${R1_CO2} g = ${WANT_CO2} g, no missing reason"
 
+# Engine 0.51.0 adds the day's high bound and energy models; Hub 0.26.0 turns them into the tile's range
+# and basis, each day's extra I/O priced at its own low and high coefficients.
+R1_RANGE="not applicable: daemon ${BIN_VERSION}, Hub ${HUB_VERSION}"
+if python3 -c 'import sys; v = lambda s: tuple(int(x) for x in s.split("-")[0].split("."))
+sys.exit(0 if v(sys.argv[1]) >= (0, 51, 0) and v(sys.argv[2]) >= (0, 26, 0) else 1)' "${BIN_VERSION}" "${HUB_VERSION}" 2>/dev/null; then
+  curl -fsS "http://127.0.0.1:${D_HTTP}/api/detections?limit=5000" -o "${TMP_DIR}/r1-daemon.body" \
+    || die "R1 GET the daemon's /api/detections"
+  R1_RANGE="$(py 'p, t = j("r1-daemon"), j("r1")["tiles"]
+day = next(d for d in p["days"] if d["day"] == int(sys.argv[3]))
+extra = sum(r["extra_io_ops"] for r in p["counts"] if r["day"] == day["day"] and r["signature"] in sys.argv[4:6])
+one = lambda g: float("%.0e" % g)
+low, high = (one(extra * day[k] / day["avoidable_io_ops"]) for k in ("avoidable_gco2_low", "avoidable_gco2_high"))
+models = day.get("energy_models") or []
+basis = ("proxy" if models and all(m.startswith("io_proxy_") and "+cal" not in m for m in models)
+         else "mixed" if len(set(models)) >= 2 else None)
+assert low <= high and (t["co2_low_grams"], t["co2_high_grams"], t["co2_basis"]) == (low, high, basis), (low, high, basis, t)
+print("%s to %s g, basis %s (models %s)" % (low, high, basis, ",".join(models)))' "${TODAY}" "${SIG_O}" "${SIG_I}")" \
+    || die "R1 the tiles' CO2 range: $(python3 -c 'import json,sys; print({k: v for k, v in json.load(open(sys.argv[1]))["tiles"].items() if "co2" in k})' "${TMP_DIR}/r1.body")"
+  ok "the CO2 tile reads ${R1_RANGE}, as the daemon's day bounds give it"
+fi
+
 step "Push the sealed day a previous instance would have pushed for ${YESTERDAY_ISO}"
 python3 - "${SIG_O}" "${SIG_I}" "${YESTERDAY}" "${K}" > "${TMP_DIR}/yesterday.json" <<'PY'
 import json, sys, uuid
@@ -861,7 +882,7 @@ ok "401 anonymous; alice 201 then 200 (report and page); bob reads the recap (20
   echo ""
   echo "| id | check | result |"
   echo "|---|---|---|"
-  echo "| R1 | day carbon in the recap | ${R1_IO} avoidable I/O, ${R1_CO2} g = ${EXTRA_O} x ${DAY_GCO2} / ${DAY_AVOID} at one significant figure |"
+  echo "| R1 | day carbon in the recap | ${R1_IO} avoidable I/O, ${R1_CO2} g = ${EXTRA_O} x ${DAY_GCO2} / ${DAY_AVOID} at one significant figure; tile range ${R1_RANGE} |"
   echo "| R2 | actions need an identity | 403 anonymous, 201 as ${OWNER}, recap in_progress by ${OWNER} |"
   echo "| R3 | labels in the pilotage view | '${ENDPOINT_LABEL}' and '${SERVICE_LABEL}', no technical key |"
   echo "| R4 | on-demand report | ${REPORT_ID}, listed, both pages 200 with a CSP, no external load |"
