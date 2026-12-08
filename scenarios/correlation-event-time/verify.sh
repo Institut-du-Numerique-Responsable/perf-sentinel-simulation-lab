@@ -10,7 +10,7 @@
 # builds satisfy. This scenario places every trace in time and in its own
 # batch, so the answer is exact.
 #
-# Four services, four rounds 30 s apart in event time, every trace in its
+# Four services, eight rounds 30 s apart in event time, every trace in its
 # own batch (1 s TTL, 1.5 s between sends):
 #   A at t, B at t + 5 s, sent A then B
 #   C at t, D at t + 7 s, sent D then C (the later event arrives first)
@@ -51,7 +51,12 @@ BASELINE_HTTP_PORT="${CET_BASELINE_HTTP_PORT:-14858}"
 DAEMON_URL="http://127.0.0.1:${DAEMON_HTTP_PORT}"
 BASELINE_URL="http://127.0.0.1:${BASELINE_HTTP_PORT}"
 
-ROUNDS=4
+# Eight rounds, not four: since 0.52.0 a pair is published only when its
+# q-value passes fdr_alpha. A 10 s lag covers a third of each 30 s stratum, so
+# four rounds against a family of twelve ordered pairs pass or not depending
+# on where the head stratum falls on the wall clock. Eight keep the q-value
+# near 1e-3 wherever it falls, and the 10 min window holds all eight.
+ROUNDS=8
 ROUND_GAP_MS=30000
 AB_LAG_MS=5000
 CD_LAG_MS=7000
@@ -188,7 +193,7 @@ PY
 step "Start the daemon under test and send both orders"
 curl -fsS "${DAEMON_URL}/api/status" >/dev/null 2>&1 \
   && die "something already serves ${DAEMON_URL}, leftover daemon from a previous run?"
-write_config "${TMP_DIR}/daemon.toml" 127.0.0.1 "${DAEMON_HTTP_PORT}" "${DAEMON_GRPC_PORT}" 5
+write_config "${TMP_DIR}/daemon.toml" 127.0.0.1 "${DAEMON_HTTP_PORT}" "${DAEMON_GRPC_PORT}" 10
 "${PERF_SENTINEL_LOCAL_BIN}" watch --config "${TMP_DIR}/daemon.toml" > "${TMP_DIR}/daemon.log" 2>&1 &
 DAEMON_PID=$!
 wait_ready "${DAEMON_URL}" || die "the daemon under test never became ready: $(tail -3 "${TMP_DIR}/daemon.log")"
@@ -245,7 +250,7 @@ DAEMON_PID=""
 # --- baseline ----------------------------------------------------------------
 
 step "4. Counter-proof on ${BASELINE_IMAGE}"
-write_config "${TMP_DIR}/baseline.toml" 0.0.0.0 14318 14317 5
+write_config "${TMP_DIR}/baseline.toml" 0.0.0.0 14318 14317 10
 docker rm -f "${BASELINE_NAME}" >/dev/null 2>&1
 docker run -d --name "${BASELINE_NAME}" -p "${BASELINE_HTTP_PORT}:14318" \
   -v "${TMP_DIR}/baseline.toml:/etc/perf-sentinel/config.toml:ro" \

@@ -3232,7 +3232,7 @@ only change no scenario here could see.
 ## correlation-event-time (0.23.0, pairing on event time)
 
 `make verify-correlation-event-time`. Self-contained: the local release
-binary, Docker, python3 and curl. About a minute.
+binary, Docker, python3 and curl. About two minutes.
 
 Until 0.22.2 the cross-trace correlator stamped every finding of an
 analysis tick with the tick time: only findings of one tick could pair,
@@ -3241,7 +3241,7 @@ arrived first. `correlation-finding` cannot tell, it only asserts that
 some pair exists after validate-findings, which both builds satisfy.
 
 `tools/tracegen/emit_at.py` sends one trace per batch with its spans
-stamped at a chosen time. Four rounds 30 s apart in event time: A at t
+stamped at a chosen time. Eight rounds 30 s apart in event time: A at t
 and B at t + 5 s sent in that order, C at t and D at t + 7 s sent D
 first. With `lag_threshold_ms = 10000` a finding only pairs inside its
 round, so the answers are exact:
@@ -3253,6 +3253,10 @@ round, so the answers are exact:
 4. Counter-proof on the published image: the same A/B corpus gives the
    tick gap (about 1500 ms), not 5000.
 5. `window_minutes = 0` is refused at config load.
+
+Eight rounds since 0.52.0, which publishes a pair only on its q-value: with a
+10 s lag over 30 s strata, four rounds passed or not depending on where the
+head stratum fell on the wall clock.
 
 ## correlation-significance (0.52.0, the q-value gate)
 
