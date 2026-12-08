@@ -15,7 +15,7 @@
 # Build with:  docker build -t quarkus-svc:s2 services/quarkus-svc
 
 # ---- otel agent download ----
-FROM alpine:3.24 AS otel-agent
+FROM alpine:3.25 AS otel-agent
 ARG OTEL_AGENT_VERSION=2.33.1
 # SHA-256 published for the v2.33.1 release asset and verified against
 # the downloaded JAR. Fails the build if the upstream asset changes.
