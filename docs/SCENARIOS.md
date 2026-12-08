@@ -6,7 +6,7 @@ validated end to end on the lab cluster, with an architecture diagram,
 the input/output capture types, the configuration knobs that matter,
 and the gotchas that bit us during validation.
 
-The 108 scenarios live under `scenarios/<name>/` and each one ships a
+The 110 scenarios live under `scenarios/<name>/` and each one ships a
 runnable `verify.sh` plus a focused `README.md`. The scripts are
 reproducible on a `make up-cni` + `make seed-services` +
 `make seed-electricity-maps` cluster.
@@ -191,6 +191,8 @@ Findings produced by the standard rule omit the field.
 | [`grouping-identity`](#grouping-identity)                  | 0.11 grouping identity across ingest, detection and outputs    | local binary + Docker + Chrome                    | PASS   |
 | [`findings-page-filters`](#findings-page-filters-0210-findings-page-contract-and-its-fold) | 0.21.0 findings page filters, paging and fold, against the published releases | local binary + Docker | PASS   |
 | [`correlation-event-time`](#correlation-event-time-0230-pairing-on-event-time) | 0.23.0 correlator pairing on event time, both sides' traces, against the published release | local binary + Docker | PASS   |
+| [`correlation-significance`](#correlation-significance-0520-the-q-value-gate) | 0.52.0 correlator q-value gate: a coupled pair published with its statistics, a shared traffic peak not published, a burst of sources counted once, the FDR settings and the `min_confidence` deprecation | local binary | PASS   |
+| [`ack-kind`](#ack-kind-0520-typed-acknowledgments) | 0.52.0 acknowledgment kind: `ack create --kind` to the daemon JSONL and the KIND column, unknown kinds refused, a pre-0.52 JSONL line, typed `include_toml` rows | local binary | PASS   |
 | [`slow-window-cross-batch`](#slow-window-cross-batch-0230-daemon-slow-window) | 0.23.0 daemon slow window across analysis batches, against the published release | local binary + Docker | PASS   |
 | [`detection-volume`](#detection-volume-0370-detections-counted-past-the-findings-ring) | 0.37.0 detection ledger: exact count past a small findings ring, cursor paging, a new ledger on restart, the push and its drain | local binary | PASS   |
 | [`detection-carbon`](#detection-carbon-0380-the-days-avoidable-carbon-in-the-ledger) | 0.38.0 detection ledger carbon: the day's avoidable gCO2 and I/O sums on the API and the push, a carbon-only resend, absent with green off | local binary | PASS   |
@@ -202,7 +204,7 @@ Findings produced by the standard rule omit the field.
 
 The first nine rows are the core deployment-mode scenarios.
 `astronomy-shop` is the foreign-instrumentation replay gate.
-`grouping-identity` is the 0.11 contract gate. The lab now ships 108
+`grouping-identity` is the 0.11 contract gate. The lab now ships 110
 scenarios in total, all wired into `make verify-all-scenarios` (run
 `make help` for the full per-target list). The others cover the CI
 quality gate (`ci-shift-left`, `output-formats-coverage`), the three
@@ -394,7 +396,7 @@ Java agent attaches no `code.*` attributes to JDBC spans, so the
 plugin's navigation contract is not covered by a captured fixture and
 stays owned by the plugin's own anchor resolver tests.
 
-The release gate runs all 108. Each validated version is recorded in
+The release gate runs all 110. Each validated version is recorded in
 the upstream `release-gate/lab-validations.txt` ledger.
 
 ## Run
@@ -459,7 +461,7 @@ make verify-rpc-carrier-parity
 # Live-chaos telemetry from the OTel demo (local release binary only)
 make verify-chaos-replay
 
-# All 108 (sequential, long-running-drift is the long pole)
+# All 110 (sequential, long-running-drift is the long pole)
 make verify-all-scenarios
 ```
 
@@ -1529,7 +1531,7 @@ SKIP_RUNTIME=1 make verify-template-github-actions
 | template-jenkinsfile | jenkinsfile.groovy lint + runtime | yes | LOCAL ONLY (jenkinsfile-runner flaky) |
 | template-github-actions | github-actions.yml lint + act --list | yes | LOCAL ONLY (act-in-act convolu) |
 
-`make verify-all-scenarios` includes all 108 scenarios, in an order
+`make verify-all-scenarios` includes all 110 scenarios, in an order
 that preserves the inter-scenario artefact dependencies.
 
 `java-ci-capture` is the first lab scenario whose trace file is
@@ -2948,6 +2950,28 @@ discipline as `batch-otlp-file`. The nominal lab path deliberately stays HTTP:
 one collector exporting to both `:14318` and `:14317` would ingest every span
 twice and skew every finding count in the suite.
 
+## ack-kind (0.52.0, typed acknowledgments)
+
+`make verify-ack-kind`. Self-contained: the local release binary, python3
+and curl. No cluster, no Docker. A few seconds.
+
+0.52.0 gives an acknowledgment an optional `kind`: `false_positive`,
+`intentional` or `other`, with the CLI spelling `false-positive` accepted.
+One daemon starts on a JSONL holding a line written before kinds existed
+and on a CI TOML baseline with one entry per spelling and one without:
+
+- K1. `ack create --kind false-positive` reaches the daemon: `/api/acks`
+  lists `false_positive`, `ack list` shows it under KIND (and `-` for the
+  old line), the JSONL holds it.
+- K2. An unknown kind is refused: clap exits 2 and names the accepted
+  values, a raw POST answers 422 and names them, nothing is stored.
+- K3. The old line loads untyped before and after a restart, compaction
+  writes no `kind` key for it, and the typed ack keeps its kind.
+- K4. `/api/acks?include_toml=true` shows the kind of daemon and TOML rows,
+  the alias read as `false_positive`, and no key where none was written.
+
+Control: on 0.51.1 every leg fails but K3, the compatibility leg.
+
 ## ack-lifecycle-warning (0.9.28 unmatched acknowledgments)
 
 `make verify-ack-lifecycle-warning`. Self-contained: the local release
@@ -3229,6 +3253,34 @@ round, so the answers are exact:
 4. Counter-proof on the published image: the same A/B corpus gives the
    tick gap (about 1500 ms), not 5000.
 5. `window_minutes = 0` is refused at config load.
+
+## correlation-significance (0.52.0, the q-value gate)
+
+`make verify-correlation-significance`. Self-contained: the local release
+binary, python3 with `opentelemetry-proto`, and curl. No cluster, no
+Docker. About half a minute.
+
+Until 0.51 a pair was published once it reached `min_co_occurrences` and
+`min_confidence`. 0.52.0 tests each candidate against the count expected
+under independence inside 30 s strata, adjusts over the family (BH or BY)
+and publishes q <= `fdr_alpha`. `send_corpus.py` sends each corpus in one
+request with trace ids in event-time order, the order the daemon hands
+findings to the correlator, so the counts are exact. Lag 2 s, window
+10 min:
+
+1. Q1. A then B 500 ms later in 16 slots is published with `q_value` <=
+   0.05, `lift` > 1, `approximate` false, and lift = K / E[K].
+2. Q2. Independent E and F sharing a traffic peak (75% of each stream in
+   the same 60 s) are not published, either way. `min_confidence = 0`
+   lets 0.51.1 publish them on the count alone (K 13 and 15).
+3. Q3. C repeats each source 4 times 300 ms apart: C -> D counts 16
+   co-occurrences over 16 sources from 64 findings, as A -> B does.
+4. Q4. `/api/config` shows `correlation_fdr_alpha` 0.05 and
+   `correlation_fdr_method` `bh` by default, and 0.1 and `by` when set.
+5. Q5. A TOML with `min_confidence` logs the deprecation and starts, and
+   a 20 s lag and a 90 min window are warned about.
+
+Control: on 0.51.1 every leg fails.
 
 ## slow-window-cross-batch (0.23.0, daemon slow window)
 

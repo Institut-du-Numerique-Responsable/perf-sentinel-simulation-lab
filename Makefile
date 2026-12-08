@@ -64,10 +64,10 @@ PERF_SENTINEL_LOCAL_BIN ?= $(PERF_SENTINEL_REPO_PATH)/target/release/perf-sentin
         verify-hub-derived-status verify-hub-lineage-mutation verify-hub-detection-volume verify-hub-recap verify-hub-card verify-hub-jira \
         verify-hub-retention-purge verify-hub-plugin-contract \
         verify-hub-access-control \
-        verify-otlp-compression-matrix verify-ack-lifecycle-warning \
+        verify-otlp-compression-matrix verify-ack-lifecycle-warning verify-ack-kind \
         verify-export-snapshot-scope verify-grouping-metrics-split \
         verify-findings-page-filters \
-        verify-correlation-event-time verify-slow-window-cross-batch \
+        verify-correlation-event-time verify-correlation-significance verify-slow-window-cross-batch \
         verify-all-scenarios
 
 help: ## List available targets
@@ -197,6 +197,7 @@ validate: ## Validate manifests, helm values, dashboards, scripts (no cluster)
 	@bash -n scenarios/findings-page-filters/verify.sh
 	@python3 scenarios/findings-page-filters/fold_compare.py selftest >/dev/null
 	@bash -n scenarios/correlation-event-time/verify.sh
+	@bash -n scenarios/correlation-significance/verify.sh
 	@bash -n scenarios/slow-window-cross-batch/verify.sh
 	@python3 -m py_compile tools/tracegen/emit_at.py
 	@bash -n scenarios/ci-e2e-common/browser-check.sh
@@ -271,6 +272,7 @@ validate: ## Validate manifests, helm values, dashboards, scripts (no cluster)
 	@bash -n scenarios/limit-prod-window-soak/verify.sh
 	@bash -n scenarios/otlp-compression-matrix/verify.sh
 	@bash -n scenarios/ack-lifecycle-warning/verify.sh
+	@bash -n scenarios/ack-kind/verify.sh
 	@bash -n scenarios/export-snapshot-scope/verify.sh
 	@bash -n scenarios/chart-prometheusrule-pdb/verify.sh
 	@bash -n scenarios/datadog-bridge/verify.sh
@@ -511,6 +513,9 @@ verify-findings-page-filters: ## 0.21.0 GET /api/findings reading contract: the 
 
 verify-correlation-event-time: ## 0.23.0 correlator pairs findings on their own timestamps: exact median lag, earlier event as source whatever the arrival order, both sides' traces open in Explain, window_minutes validated, against the published release (local binary + Docker, no cluster)
 	./scenarios/correlation-event-time/verify.sh
+
+verify-correlation-significance: ## 0.52.0 correlator q-value gate: a coupled pair published with q_value, lift and approximate false, a shared traffic peak not published, a burst of sources counted once, fdr_alpha and fdr_method in /api/config, the min_confidence deprecation (local binary, no cluster)
+	./scenarios/correlation-significance/verify.sh
 
 verify-slow-window-cross-batch: ## 0.23.0 daemon slow window: a template slow in three episodes across batches reports once, on a trace Explain opens, disabled at 0, absent from the published release (local binary + Docker, no cluster)
 	./scenarios/slow-window-cross-batch/verify.sh
@@ -823,13 +828,16 @@ verify-incident-alerting-chain: seed-tracegen ## 0.22.0 alerting half of POST /a
 verify-ack-lifecycle-warning: ## 0.9.28 CI acknowledgment life cycle: unmatched warning, the fixed/not-run split, and the pre-computed-report guard (local binary, no cluster)
 	./scenarios/ack-lifecycle-warning/verify.sh
 
+verify-ack-kind: ## 0.52.0 acknowledgment kind: ack create --kind to the daemon JSONL and the KIND column, unknown kinds refused by clap and with 422, a pre-0.52 JSONL line, include_toml rows typed (local binary, no cluster)
+	./scenarios/ack-kind/verify.sh
+
 verify-export-snapshot-scope: ## 0.13.1 export snapshot scope: the configurable max_export_findings cap, the snapshot_scope disclosure, and an oversized body named rather than flattened (local binary, no cluster)
 	./scenarios/export-snapshot-scope/verify.sh
 
 verify-otlp-compression-matrix: ## 0.9.28 OTLP transport x encoding matrix (gRPC/HTTP x gzip/deflate/none/zstd) with an A/B against the pre-fix image (Docker, no cluster; one cluster leg SKIPs without one)
 	./scenarios/otlp-compression-matrix/verify.sh
 
-verify-all-scenarios: seed-tracegen ## Run all 108 scenarios sequentially (see docs/SCENARIOS.md)
+verify-all-scenarios: seed-tracegen ## Run all 110 scenarios sequentially (see docs/SCENARIOS.md)
 	@# Order matters:
 	@# - grafana-dashboard before pg-stat so pg-stat detects postgres-exporter
 	@#   and exercises Path 2 (--pg-stat-prometheus).
@@ -886,7 +894,7 @@ verify-all-scenarios: seed-tracegen ## Run all 108 scenarios sequentially (see d
 	@# - hub-access-control runs right after the other hub-* gates: it stands up
 	@#   its own daemon and Hub in an isolated namespace and touches neither the
 	@#   shared daemon nor the shared Hub.
-	@for s in limit-batch-volume endpoint-resolution path-id-masking java-ci-capture java-ci-file-export micrometer-http-client hibernate-alias-suggestion ack-store-fsgroup-root daemon-security-hardening outbound-proxy-private-ca ci-e2e-jenkins ci-e2e-github ci-e2e-gitlab archive-integrity-chain archive-window-drops config-fragments incident-window-capture incident-namespace-scope incident-alerting-chain grouping-identity grouping-metrics-split findings-page-filters correlation-event-time slow-window-cross-batch detection-volume detection-carbon card-signal card-cli diff-mutated-findings ack-lifecycle-warning export-snapshot-scope broker-messaging-waste database-host-groups sql-backtick-redaction non-sql-datastore-drop non-sql-datastore-metering ruby-activerecord-suggestion datadog-bridge batch-otlp-file otlp-compression-matrix mysql-stat astronomy-shop sampling-degradation semconv-drift prod-topology-replay rpc-carrier-parity chaos-replay alumet-conformance alumet-db-waste appsec-hardening hybrid-daemon-batch batch-tempo-scrape batch-victoria-scrape daemon-otlp-direct hub-ingestion hub-derived-status hub-detection-volume hub-recap hub-card hub-jira hub-lineage-mutation hub-retention-purge hub-plugin-contract hub-access-control multiformat-input calibrate-mode sidecar-pattern correlation-finding consumer-endpoint grafana-dashboard query-monitor-api pg-stat ci-shift-left output-formats-coverage sarif-warnings-ng verify-hash-roundtrip intent-validator disclose disclose-temporal disclose-archive-family-baseline sci-functional-unit rgesn-crosswalk esrs-e1-crosswalk verify-hash-fail-closed chart-prometheusrule-pdb chart-disclose-persistence template-gitlab-ci template-jenkinsfile template-github-actions multi-agent-load long-running-drift failure-mode-daemon-restart daemon-sigterm-drain daemon-analysis-shedding failure-mode-backend-down failure-mode-network-partition hub-source-reachability hub-incidents-mirror hub-incidents-push hub-correlations-push hub-disclosures cold-start-edge-cases daemon-ack-workflow scaphandre-mock-validation measured-energy-chain limit-trace-shapes limit-multi-source limit-service-cardinality limit-saturation-curve limit-prod-window-soak; do \
+	@for s in limit-batch-volume endpoint-resolution path-id-masking java-ci-capture java-ci-file-export micrometer-http-client hibernate-alias-suggestion ack-store-fsgroup-root daemon-security-hardening outbound-proxy-private-ca ci-e2e-jenkins ci-e2e-github ci-e2e-gitlab archive-integrity-chain archive-window-drops config-fragments incident-window-capture incident-namespace-scope incident-alerting-chain grouping-identity grouping-metrics-split findings-page-filters correlation-event-time correlation-significance slow-window-cross-batch detection-volume detection-carbon card-signal card-cli diff-mutated-findings ack-lifecycle-warning ack-kind export-snapshot-scope broker-messaging-waste database-host-groups sql-backtick-redaction non-sql-datastore-drop non-sql-datastore-metering ruby-activerecord-suggestion datadog-bridge batch-otlp-file otlp-compression-matrix mysql-stat astronomy-shop sampling-degradation semconv-drift prod-topology-replay rpc-carrier-parity chaos-replay alumet-conformance alumet-db-waste appsec-hardening hybrid-daemon-batch batch-tempo-scrape batch-victoria-scrape daemon-otlp-direct hub-ingestion hub-derived-status hub-detection-volume hub-recap hub-card hub-jira hub-lineage-mutation hub-retention-purge hub-plugin-contract hub-access-control multiformat-input calibrate-mode sidecar-pattern correlation-finding consumer-endpoint grafana-dashboard query-monitor-api pg-stat ci-shift-left output-formats-coverage sarif-warnings-ng verify-hash-roundtrip intent-validator disclose disclose-temporal disclose-archive-family-baseline sci-functional-unit rgesn-crosswalk esrs-e1-crosswalk verify-hash-fail-closed chart-prometheusrule-pdb chart-disclose-persistence template-gitlab-ci template-jenkinsfile template-github-actions multi-agent-load long-running-drift failure-mode-daemon-restart daemon-sigterm-drain daemon-analysis-shedding failure-mode-backend-down failure-mode-network-partition hub-source-reachability hub-incidents-mirror hub-incidents-push hub-correlations-push hub-disclosures cold-start-edge-cases daemon-ack-workflow scaphandre-mock-validation measured-energy-chain limit-trace-shapes limit-multi-source limit-service-cardinality limit-saturation-curve limit-prod-window-soak; do \
 	  echo "==> verify-$$s"; \
 	  $(MAKE) verify-$$s || echo "$$s FAILED"; \
 	done
