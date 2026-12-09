@@ -127,7 +127,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: perf-sentinel-hub
-          image: ghcr.io/institut-du-numerique-responsable/perf-sentinel-hub@sha256:bf527688470d593b68925713194798eece0689d4428fa58d07aced3c0f61882e  # 0.27.0
+          image: ghcr.io/institut-du-numerique-responsable/perf-sentinel-hub@sha256:ef3fe76271967e453e1bbb5281d7bff98bb189dbe596d878cf188550c0bbb36c  # 0.27.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
