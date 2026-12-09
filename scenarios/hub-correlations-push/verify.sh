@@ -13,7 +13,9 @@
 #   0. Pre-flight. Keys, images, emit_at.py, the isolated pair with a one-minute
 #      correlation window and a Hub that polls once a day.
 #   1. The pair fires: N+1 in corpush-order, then 1 s later N+1 in
-#      corpush-payment, five rounds. The Hub holds one open episode.
+#      corpush-payment, five rounds. The Hub holds one open episode, and
+#      (Hub 0.27.0, perf-sentinel 0.52.0) it carries the pair's test figures:
+#      peak_lift above 0, min_q_value in [0, 0.05], last_approximate a boolean.
 #   2. A silence past the gap. The daemon closes the episode, the Hub has its end.
 #   3. The pair fires again with an incident posted during it. While it runs,
 #      active=true lists the second episode alone. The Hub then holds two
@@ -22,7 +24,9 @@
 #
 # The pair is synthetic, sent with tools/tracegen/emit_at.py as
 # correlation-event-time sends it: the shop's fault endpoints only reach the
-# shared daemon through the collector, never an isolated one.
+# shared daemon through the collector, never an isolated one. It still passes
+# the 0.52.0 q-value gate: five rounds give a q-value near 1e-3 against the
+# family of two ordered pairs.
 #
 # Re-runnable. Everything lives in the scenario's own namespace, which the trap
 # deletes.
@@ -405,6 +409,19 @@ else
   fail "no single open episode of ${SOURCE_SERVICE} then ${TARGET_SERVICE} on the Hub"
   record "an active pair reaches the Hub" FAIL "$(head -c 200 "${TMP_DIR}/body")"
   die "no episode to follow, the later legs would grade nothing"
+fi
+
+# Hub 0.27.0 keeps the 0.52.0 test figures of each push: the published pair
+# passed fdr_alpha, so its stored minimum q-value is at most 0.05.
+episodes "pair_key=${PAIR_KEY}"
+FIGURES="$(jqp "next(('%r %r %r' % (r.get('peak_lift'), r.get('min_q_value'), r.get('last_approximate')) for r in d if r['id'] == '${FIRST_ID}'), 'missing')" < "${TMP_DIR}/body")"
+FIGURES_OK="$(jqp "next((isinstance(r.get('peak_lift'), (int, float)) and r['peak_lift'] > 0 and isinstance(r.get('min_q_value'), (int, float)) and 0 <= r['min_q_value'] <= 0.05 and isinstance(r.get('last_approximate'), bool) for r in d if r['id'] == '${FIRST_ID}'), False)" < "${TMP_DIR}/body")"
+if [ "${FIGURES_OK}" = "True" ]; then
+  ok "${FIRST_ID} carries peak_lift, min_q_value, last_approximate: ${FIGURES}"
+  record "the episode keeps the pair's test figures" PASS "peak_lift min_q_value last_approximate: ${FIGURES}"
+else
+  fail "${FIRST_ID} figures out of contract: ${FIGURES}"
+  record "the episode keeps the pair's test figures" FAIL "peak_lift min_q_value last_approximate: ${FIGURES}"
 fi
 
 step "2. A silence past the gap closes it"

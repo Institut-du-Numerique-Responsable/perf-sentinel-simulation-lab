@@ -3802,6 +3802,11 @@ Grafana panel make.
 opens long after the first episode ended. Read back from the Hub, that window must overlap the
 second episode alone, the same read an incident's detail makes in the launcher.
 
+**The episode keeps the test (Hub 0.27.0, perf-sentinel 0.52.0).** The open episode must carry a
+`peak_lift` above 0, a `min_q_value` in [0, 0.05] and a boolean `last_approximate`. The
+`emit_at.py` pair still passes the 0.52.0 q-value gate: with two endpoints the family holds two
+ordered pairs, and five rounds 4 s apart in one 30 s stratum leave a q-value near 1e-3.
+
 ## hub-detection-volume (0.37.0 and 0.8.6 detection volume through the Hub)
 
 `make verify-hub-detection-volume`. Self-contained: a Release build of the Hub run as a local

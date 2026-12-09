@@ -5,7 +5,9 @@
 episode, to the Hub's `POST /api/import/correlations` (PerfSentinelHub 0.6.0 or later). The
 daemon closes an episode once the pair has not co-occurred for its gap, so a pair that fires,
 falls silent and fires again is two episodes on the Hub, and an incident posted during the
-second overlaps it alone.
+second overlaps it alone. With perf-sentinel 0.52.0 and PerfSentinelHub 0.27.0 the stored
+episode also keeps the pair's significance test: a `peak_lift` above 0, a `min_q_value` within
+the 0.05 publication gate and a boolean `last_approximate`.
 
 ## The pair
 
@@ -15,6 +17,10 @@ only. The scenario sends the pair `correlation-event-time` already proved, with
 `orders`, then 1 s later in event time an N+1 SQL trace in `corpush-payment` on table
 `payments`, each in its own batch. The pair the daemon reports is
 `n_plus_one_sql/corpush-order` then `n_plus_one_sql/corpush-payment`.
+
+The pair still passes the q-value gate of perf-sentinel 0.52.0, which publishes a pair only when
+its false-discovery-adjusted p-value is at most `fdr_alpha` (0.05): with two endpoints the family
+holds two ordered pairs, and five rounds 4 s apart in a 30 s stratum leave a q-value near 1e-3.
 
 ## Setup
 
@@ -37,6 +43,7 @@ either would fail leg 1 for the wrong reason. It also needs the Python packages 
 | Sub-test | Passes when |
 | --- | --- |
 | an active pair reaches the Hub | five rounds leave one open episode of the pair on the Hub |
+| the episode keeps the pair's test figures | (Hub 0.27.0, daemon 0.52.0) the open episode carries a `peak_lift` above 0, a `min_q_value` in [0, 0.05] and a boolean `last_approximate` |
 | the daemon closes the episode after the gap | the episode carries an `ended_at_ms` and no `ended_by` within three minutes of silence |
 | the second episode is the only active one | while the pair fires again, `active=true` lists the new episode alone |
 | a pair active twice is two episodes | the pair's listing holds the two, the second started after the first ended |

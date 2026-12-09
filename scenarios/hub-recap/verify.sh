@@ -10,7 +10,8 @@
 # with access control and two local accounts.
 #
 #   R1 the day carbon reaches the recap: today's tech recap prices the planted
-#      N+1 at the daemon's own grams per avoidable I/O, volume measured.
+#      N+1 at the daemon's own grams per avoidable I/O, volume measured. From
+#      Hub 0.27.0 it carries trend_rule "rate", the rate-ratio trend test.
 #   R2 an action without an identity is a 403; with X-Forwarded-User it is a
 #      201, and the recap carries it with its owner.
 #   R3 an endpoint label and a service label title the rows of the
@@ -412,6 +413,14 @@ assert low <= high and (t["co2_low_grams"], t["co2_high_grams"], t["co2_basis"])
 print("%s to %s g, basis %s (models %s)" % (low, high, basis, ",".join(models)))' "${TODAY}" "${SIG_O}" "${SIG_I}")" \
     || die "R1 the tiles' CO2 range: $(python3 -c 'import json,sys; print({k: v for k, v in json.load(open(sys.argv[1]))["tiles"].items() if "co2" in k})' "${TMP_DIR}/r1.body")"
   ok "the CO2 tile reads ${R1_RANGE}, as the daemon's day bounds give it"
+fi
+
+# Hub 0.27.0 replaces the ±20 % trend rule with a rate-ratio test, and the snapshot says so.
+if python3 -c 'import sys; v = lambda s: tuple(int(x) for x in s.split("-")[0].split("."))
+sys.exit(0 if v(sys.argv[1]) >= (0, 27, 0) else 1)' "${HUB_VERSION}" 2>/dev/null; then
+  R1_RULE="$(py 'print(j("r1").get("trend_rule"))')"
+  [ "${R1_RULE}" = "rate" ] || die "R1 the recap's trend_rule is ${R1_RULE}, rate expected from Hub ${HUB_VERSION}"
+  ok "the recap's trends are the rate test (trend_rule rate)"
 fi
 
 step "Push the sealed day a previous instance would have pushed for ${YESTERDAY_ISO}"
