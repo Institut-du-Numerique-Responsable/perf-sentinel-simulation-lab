@@ -18,11 +18,26 @@ make verify-correlation-finding
 
 ## What is verified
 
-The verify script runs `make validate-findings` (chatty + fanout +
-serialized scenarios produce intentional cross-service call chains),
-waits 90 s for the correlator window to populate, then queries
-`/api/correlations` on the lab daemon. PASS if the endpoint returns at
-least one entry with `confidence > 0.5`.
+The verify script runs `make validate-findings` (the 12 anti-pattern
+bursts), then `scripts/correlation-paced.sh` (25 order-service N+1
+messaging requests 6 s apart, `scenarios/correlation-paced.js`), waits
+45 s for the last traces to close, and queries `/api/correlations` on the
+lab daemon. PASS when:
+
+- at least one entry is published, every entry carries `q_value` <= 0.05
+  and `approximate` false;
+- the order-service `n_plus_one_messaging` -> notification-service
+  `n_plus_one_sql` pair (the RabbitMQ publish and its consumer) is among
+  them;
+- every entry carries `grouping_key`/`grouping_value`, stays within one
+  grouping and has no legacy `namespace` field.
+
+Since 0.52.0 a pair is published only when its stratified coincidence
+test passes (q <= `fdr_alpha`, 0.05). The dense validate-findings bursts
+co-occur by chance as much as by coupling and publish nothing on their
+own; the paced requests leave the gaps the test needs. On 0.52.0 the
+pair reads K 25 of 25 sources against about 16 expected, q 2e-5 to
+4e-5, median lag 2 ms to 1.6 s.
 
 ## Configuration
 
@@ -32,12 +47,13 @@ Daemon `config.toml`:
 [daemon.correlation]
 enabled = true
 window_minutes = 5
-lag_threshold_ms = 60000
+lag_threshold_ms = 5000
 min_co_occurrences = 2
-min_confidence = 0.5
 ```
 
-Set in `manifests/perf-sentinel-daemon.yaml` for the lab.
+Set in `manifests/perf-sentinel-daemon.yaml` for the lab. A lag above
+15000 marks every pair `approximate` on 0.52.0, and `min_confidence` is
+deprecated there.
 
 ## Output
 

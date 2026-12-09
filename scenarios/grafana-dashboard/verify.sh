@@ -290,6 +290,14 @@ if [ "${SKIP_TRAFFIC:-0}" != "1" ]; then
   else
     warn "validate-findings exited non-zero (shop services unhealthy or k6 issues?), continuing with whatever traffic landed"
   fi
+  # Since 0.52.0 the validate-findings bursts no longer pass the correlator's
+  # q-value gate; the paced pair fills the Correlations panel (~2.5 min).
+  step "Paced cross-service traffic for the Correlations panel"
+  if "${LAB_ROOT}/scripts/correlation-paced.sh"; then
+    ok "correlation-paced done"
+  else
+    warn "correlation-paced did not complete, the Correlations row check will likely fail"
+  fi
   step "Wait 60s for Prometheus scrape cycles"
   sleep 60
 else
@@ -604,17 +612,18 @@ if expect_rows:
 # JSONata ternary must yield No data, not Infinity's 'no results found'.
 query("Findings", service="no-such-service")
 
-# Correlations: the 15 columns, both sides' traces named since 0.23.0, one
-# row at least once chatty and fanout ran.
+# Correlations: the 17 columns, both sides' traces named since 0.23.0, Lift
+# and q-value since 0.52.0, one row at least once the paced pair ran
+# (correlation-paced.sh).
 frames, fields, rows = query("Correlations")
 expected = [c["text"] for c in target("Correlations")["columns"]]
 missing = [c for c in expected if c not in fields]
-if len(expected) != 15 or not {"Source trace", "Target trace"} <= set(expected) or (rows > 0 and missing):
-    failures.append(f"Correlations: expected 15 fields with Source/Target trace, missing {missing} in {fields}")
+if len(expected) != 17 or not {"Source trace", "Target trace", "Lift", "q-value"} <= set(expected) or (rows > 0 and missing):
+    failures.append(f"Correlations: expected 17 fields with Source/Target trace, Lift and q-value, missing {missing} in {fields}")
 if rows > 0 and "Source trace" in fields and not column(frames, fields, "Source trace"):
     failures.append("Correlations: no row carries a source_sample_trace_id")
 if expect_rows and rows == 0:
-    failures.append("Correlations: 0 rows after validate-findings (chatty + fanout)")
+    failures.append("Correlations: 0 rows after validate-findings and correlation-paced")
 
 frames, fields, rows = query("Daemon status")
 if rows != 1 or "Version" not in fields:

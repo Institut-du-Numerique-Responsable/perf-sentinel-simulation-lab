@@ -1005,13 +1005,18 @@ Until 0.51 the lab ran `lag_threshold_ms = 60000` and `min_confidence =
 
 ### Watch out
 
-- The window is 5 minutes by default. If your CI smoke run is shorter
-  than that, you will see no correlations. The lab verify waits 90s
-  for fresh entries and runs `make validate-findings` (chatty +
-  fanout + serialized scenarios) to seed the correlator.
-- `confidence > 0.5` is a sane production threshold. Lower it to
-  surface noisy candidates during exploration. Do not lower it in
-  production alerts.
+- Since 0.52.0 a pair is published only when it co-occurs more often
+  than its two streams would by chance inside 30 s strata (q <=
+  `fdr_alpha`). Dense load, where both sides fire every second, explains
+  itself by chance: the `make validate-findings` bursts publish nothing
+  on their own. The verify therefore adds `scripts/correlation-paced.sh`,
+  25 order-service N+1 messaging requests 6 s apart, and asserts the
+  order-service `n_plus_one_messaging` -> notification-service
+  `n_plus_one_sql` pair: K 25 of 25 sources against about 16 by chance,
+  q 2e-5 to 4e-5, median lag 2 ms to 1.6 s.
+- Keep `lag_threshold_ms` above the real lag of the coupling and below
+  the gap between requests: a lag that covers the gap merges the sources
+  into one burst and leaves the test nothing to count.
 - The `source` and `target` fields are dicts, not strings. Consumers
   must extract `service` + `template` (the lab verify includes a small
   `fmt(d)` Python helper).

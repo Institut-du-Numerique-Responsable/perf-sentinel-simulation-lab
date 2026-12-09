@@ -455,13 +455,13 @@ jobs:
 
       # Traffic-dependent dashboard scenarios run last so their heavy seed
       # does not push the cheaper, previously-stable energy tail above past
-      # the job timeout. correlation-finding self-seeds chatty+fanout traffic.
+      # the job timeout. correlation-finding self-seeds its traffic.
       # hybrid-daemon-batch then renders the daemon's fully-accumulated Report
       # via `report --input` using the version under test.
       - name: correlation-finding
-        # Self-seeds chatty+fanout traffic via validate-findings (~9 min),
-        # then waits 90s for the correlator window before asserting
-        # /api/correlations.
+        # Self-seeds validate-findings (~9 min), then the paced pair of
+        # scripts/correlation-paced.sh (~2.5 min) the 0.52.0 q-value gate
+        # needs, then waits 45s before asserting /api/correlations.
         timeout-minutes: 16
         run: make verify-correlation-finding
 
