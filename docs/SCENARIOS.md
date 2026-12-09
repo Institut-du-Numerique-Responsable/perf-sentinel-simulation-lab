@@ -6,7 +6,7 @@ validated end to end on the lab cluster, with an architecture diagram,
 the input/output capture types, the configuration knobs that matter,
 and the gotchas that bit us during validation.
 
-The 111 scenarios live under `scenarios/<name>/` and each one ships a
+The 112 scenarios live under `scenarios/<name>/` and each one ships a
 runnable `verify.sh` plus a focused `README.md`. The scripts are
 reproducible on a `make up-cni` + `make seed-services` +
 `make seed-electricity-maps` cluster.
@@ -196,6 +196,7 @@ Findings produced by the standard rule omit the field.
 | [`slow-window-cross-batch`](#slow-window-cross-batch-0230-daemon-slow-window) | 0.23.0 daemon slow window across analysis batches, against the published release | local binary + Docker | PASS   |
 | [`detection-volume`](#detection-volume-0370-detections-counted-past-the-findings-ring) | 0.37.0 detection ledger: exact count past a small findings ring, cursor paging, a new ledger on restart, the push and its drain | local binary | PASS   |
 | [`detection-carbon`](#detection-carbon-0380-the-days-avoidable-carbon-in-the-ledger) | 0.38.0 detection ledger carbon: the day's avoidable gCO2 and I/O sums on the API and the push, a carbon-only resend, absent with green off | local binary | PASS   |
+| [`grid-intensity-2025`](#grid-intensity-2025-0521-ember-2025-grid-rows) | 0.52.1 grid intensities from Ember 2025: Belgium and Australia, annual and hourly, control binary | local binary | PASS   |
 | [`card-signal`](#card-signal-0390-runs-under-a-watched-threshold) | 0.39.0 card signal: a Hub `watch` list makes the daemon count runs at or under a slow threshold (`below_threshold_passes`, `detections: 0`), `thresholds` on each day, nothing without `watch`, the list lost on restart | local binary | PASS   |
 | [`card-cli`](#card-cli-0390-share-card-commands) | 0.39.0 share cards: keygen, render of 3 angles in png/pdf/svg/jxl, verify-card offline, a retouched PNG, C3 refusals, `--online` through a fake DoH and well-known origin | local binary | PASS   |
 | [`hub-recap`](#hub-recap-090-review-recap-reports-and-deliveries) | Hub 0.9.0 recap: the 0.38.0 day carbon priced, actions and labels, frozen reports signed to a webhook and mailed, a report hidden from another reader; Hub 0.18.0 action hand-over and a delivery held until `DeliverAt` | local Hub + local binary | PASS   |
@@ -1545,7 +1546,7 @@ SKIP_RUNTIME=1 make verify-template-github-actions
 | template-jenkinsfile | jenkinsfile.groovy lint + runtime | yes | LOCAL ONLY (jenkinsfile-runner flaky) |
 | template-github-actions | github-actions.yml lint + act --list | yes | LOCAL ONLY (act-in-act convolu) |
 
-`make verify-all-scenarios` includes all 111 scenarios, in an order
+`make verify-all-scenarios` includes all 112 scenarios, in an order
 that preserves the inter-scenario artefact dependencies.
 
 `java-ci-capture` is the first lab scenario whose trace file is
@@ -3351,6 +3352,17 @@ traces with an N+1 each on its own service, 7 signatures for a ring of 5.
    round being a minute away.
 
 FAIL on 0.36.0 (step 1, the route answers 404), PASS from 0.37.0.
+
+## grid-intensity-2025 (0.52.1, Ember 2025 grid rows)
+
+`make verify-grid-intensity-2025`. Self-contained: the local release binary,
+jq and awk, a few seconds. `analyze` runs over one N+1 trace stamped 14:32 UTC
+with `be`, `europe-west1`, `au` and `ap-southeast-2` as `[green]
+default_region`, hourly profiles on and off, and reads
+`green_summary.regions[0]`: 151.3 annual and 146.0 hourly for Belgium, 518.0
+annual and 538.7 hourly for Australia. `PERF_SENTINEL_CONTROL_BIN` runs the
+same legs on an older binary, which must fail them all. On 2026-12-09, 0.52.1
+PASS and the published 0.52.0 failed every leg (109.3, 105.5, 524.6, 568.0).
 
 ## detection-carbon (0.38.0, the day's avoidable carbon in the ledger)
 
