@@ -34,7 +34,7 @@ PERF_SENTINEL_LOCAL_BIN ?= $(PERF_SENTINEL_REPO_PATH)/target/release/perf-sentin
         verify-limit-batch-volume verify-limit-trace-shapes verify-limit-service-cardinality \
         verify-limit-saturation-curve verify-limit-multi-source verify-limit-prod-window-soak \
         verify-sql-backtick-redaction verify-non-sql-datastore-drop verify-non-sql-datastore-metering \
-        verify-detection-volume verify-detection-carbon verify-card-signal verify-card-cli \
+        verify-detection-volume verify-detection-carbon verify-grid-intensity-2025 verify-card-signal verify-card-cli \
         verify-ruby-activerecord-suggestion verify-datadog-bridge \
         verify-batch-otlp-file verify-mysql-stat \
         verify-astronomy-shop capture-astronomy-shop \
@@ -554,6 +554,9 @@ verify-detection-volume: ## 0.37.0 detection ledger: exact count past a findings
 
 verify-detection-carbon: ## 0.38.0 detection ledger carbon: the day's avoidable gCO2 and I/O sums on /api/detections and the Hub push, a carbon-only resend, absent with green off (local binary, no cluster)
 	./scenarios/detection-carbon/verify.sh
+
+verify-grid-intensity-2025: ## 0.52.1 grid intensities from Ember 2025: Belgium 151.3 and Australia 518.0, annual and hourly, with an optional control binary (local binary, no cluster)
+	./scenarios/grid-intensity-2025/verify.sh
 
 verify-card-signal: ## 0.39.0 card signal: a Hub watch list makes the daemon count runs under a slow threshold (below_threshold_passes, detections 0), thresholds on each day, none without watch, list lost on restart (local binary, no cluster)
 	./scenarios/card-signal/verify.sh
