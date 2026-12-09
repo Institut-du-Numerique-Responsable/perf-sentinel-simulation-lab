@@ -966,7 +966,7 @@ flowchart LR
     PAY --> COL
     NOTIF --> COL
     subgraph daemon_box["perf-sentinel daemon"]
-        DAEMON[[Rolling window correlator<br/>window_minutes=5<br/>min_co_occurrences=2<br/>min_confidence=0.5]]
+        DAEMON[[Rolling window correlator<br/>window_minutes=5<br/>lag_threshold_ms=5000<br/>q <= fdr_alpha 0.05]]
         API["/api/correlations"]
         DAEMON --> API
     end
@@ -980,8 +980,9 @@ flowchart LR
 - Inputs: live traces flowing through the daemon (any of the modes
   above provides the input).
 - Output: a list of `(source, target, confidence, co_occurrence_count,
-  median_lag_ms)` records exposed by `/api/correlations`. Each
-  source/target is a `(service, finding_type, template)` triplet.
+  expected_co_occurrences, q_value, median_lag_ms)` records exposed by
+  `/api/correlations`. Each source/target is a `(service, finding_type,
+  template)` triplet.
 - Where it fits: spotting tight cross-service coupling, surfacing
   cascade-prone request chains, building a dependency graph that
   reflects reality rather than design intent.
@@ -992,10 +993,15 @@ flowchart LR
 [daemon.correlation]
 enabled = true
 window_minutes = 5
-lag_threshold_ms = 60000
+lag_threshold_ms = 5000
 min_co_occurrences = 2
-min_confidence = 0.5
+# fdr_alpha = 0.05, fdr_method = "bh" (defaults)
 ```
+
+Until 0.51 the lab ran `lag_threshold_ms = 60000` and `min_confidence =
+0.5`. On 0.52.0 a lag above 15000 (half the 30 s stratum) marks every pair
+`approximate` and logs a warning, and `min_confidence` is deprecated (default
+0, a warning when set): publication is the q-value gate.
 
 ### Watch out
 

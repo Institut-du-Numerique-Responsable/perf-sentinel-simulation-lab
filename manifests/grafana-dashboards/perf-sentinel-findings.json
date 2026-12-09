@@ -1384,7 +1384,7 @@
     {
       "type": "table",
       "title": "Correlations",
-      "description": "GET /api/correlations: source-target pairs of findings fired together across services in the same grouping, the target within lag_threshold_ms of the source. Empty until [daemon.correlation] enabled is true. Pairs are not persisted: gone window_minutes after the last co-occurrence and on restart.\n\nConfidence is Co-occurrences over Source total, 100% when the target always followed. Median lag is the typical delay. Operation columns are SQL or HTTP templates, not routes. Source trace and Target trace are the two sides of the latest co-occurrence, for /api/explain.\n\nGrouping and Service do not narrow this table, the headers do. Capped at 1000 rows, highest confidence first.",
+      "description": "GET /api/correlations: source-target pairs of findings fired together across services in the same grouping, the target within lag_threshold_ms of the source. Empty until [daemon.correlation] enabled is true. Pairs are not persisted: gone window_minutes after the last co-occurrence and on restart.\n\nTrigger rate is Co-occurrences over Source total, 100% when the target always followed. Lift is Co-occurrences over the count expected by chance. q-value is the smallest false discovery rate at which the pair would be published, and every row has q at most fdr_alpha. Lift and q-value stay empty on an older daemon. Median lag is the typical delay. Operation columns are SQL or HTTP templates, not routes. Source trace and Target trace are the two sides of the latest co-occurrence, for /api/explain.\n\nGrouping and Service do not narrow this table, the headers do. Capped at 1000 rows, lowest q-value first.",
       "datasource": {
         "type": "yesoreyeram-infinity-datasource",
         "uid": "${DS_INFINITY}"
@@ -1434,7 +1434,17 @@
             },
             {
               "selector": "confidence",
-              "text": "Confidence",
+              "text": "Trigger rate",
+              "type": "number"
+            },
+            {
+              "selector": "lift",
+              "text": "Lift",
+              "type": "number"
+            },
+            {
+              "selector": "q_value",
+              "text": "q-value",
               "type": "number"
             },
             {
@@ -1633,7 +1643,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Confidence"
+              "options": "Trigger rate"
             },
             "properties": [
               {
@@ -1643,6 +1653,38 @@
               {
                 "id": "decimals",
                 "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Lift"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "q-value"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "sci"
+              },
+              {
+                "id": "decimals",
+                "value": 2
               },
               {
                 "id": "custom.width",
@@ -1744,8 +1786,8 @@
         "showHeader": true,
         "sortBy": [
           {
-            "displayName": "Confidence",
-            "desc": true
+            "displayName": "q-value",
+            "desc": false
           }
         ]
       },
@@ -1759,17 +1801,19 @@
               "Source type": 1,
               "Target service": 2,
               "Target type": 3,
-              "Confidence": 4,
-              "Co-occurrences": 5,
-              "Source total": 6,
-              "Median lag": 7,
-              "Grouping": 8,
-              "Source operation": 9,
-              "Target operation": 10,
-              "First seen": 11,
-              "Last seen": 12,
-              "Source trace": 13,
-              "Target trace": 14
+              "Trigger rate": 4,
+              "Lift": 5,
+              "q-value": 6,
+              "Co-occurrences": 7,
+              "Source total": 8,
+              "Median lag": 9,
+              "Grouping": 10,
+              "Source operation": 11,
+              "Target operation": 12,
+              "First seen": 13,
+              "Last seen": 14,
+              "Source trace": 15,
+              "Target trace": 16
             },
             "renameByName": {}
           }
@@ -2589,7 +2633,7 @@
           "type": "table",
           "id": 101,
           "title": "Findings history",
-          "description": "One row per problem the Hub saw in the chosen environment inside the dashboard's time range, read from the Hub rather than from the daemon's ring. A day counts when the Hub observed the finding that day, on the Hub's clock in UTC.\n\n'First seen', 'Last seen' and 'Status' describe the chosen environment alone, the whole fleet on All. There are no occurrence columns: the daemon's counts are relative to its ring and do not add up over months. 'Code' is the call site as the Findings table above shows it, at the last observation.\n\n'Acked on' and 'Acked by' come from the Hub's mirror of each daemon's acks, 'Acked via' is the daemon's own annotation at the last observation. The Ack link opens the Hub's ack page for that signature, once Hub URL is set.\n\nGrouping matches every grouping the Hub saw the finding in, since its signature does not carry one.\n\nNeeds PerfSentinelHub 0.3.0: an older Hub ignores the range and the environment and answers its latest state, and a Hub without the grouping filter ignores Grouping.",
+          "description": "One row per problem the Hub saw in the chosen environment inside the dashboard's time range, read from the Hub rather than from the daemon's ring. A day counts when the Hub observed the finding that day, on the Hub's clock in UTC.\n\n'First seen', 'Last seen' and 'Status' describe the chosen environment alone, the whole fleet on All. 'Detections' counts how many times the daemons detected the problem on the range's UTC days, from their detection ledgers, and 'Extra I/O ops' sums the avoidable I/O of those detections, the impact to rank by, 0 for the types that waste none and blank when green scoring is off. Both stay blank for a daemon older than 0.37.0 and for the days before its upgrade. 'Count gaps' lists why a count falls short, empty when it is complete: uncovered_days, open_day (the current day included), restart, sampling, shed, ingest_rejected, overflow, multi_instance. A count with gaps is a lower bound. 'Code' is the call site as the Findings table above shows it, at the last observation.\n\n'Acked on' and 'Acked by' come from the Hub's mirror of each daemon's acks, 'Acked via' is the daemon's own annotation at the last observation. The Ack link opens the Hub's ack page for that signature, once Hub URL is set.\n\nGrouping matches every grouping the Hub saw the finding in, since its signature does not carry one.\n\nNeeds PerfSentinelHub 0.3.0: an older Hub ignores the range and the environment and answers its latest state, and a Hub without the grouping filter ignores Grouping. Detections, Extra I/O ops and Count gaps need PerfSentinelHub 0.8.6, an older Hub leaves them blank.",
           "datasource": {
             "type": "yesoreyeram-infinity-datasource",
             "uid": "${DS_HUB}"
@@ -2615,7 +2659,7 @@
               "url_options": {
                 "method": "GET"
               },
-              "root_selector": "$count($) > 0 ? $map($, function($i) {{\"finding\": $i.finding, \"first_seen\": $i.first_seen, \"last_seen\": $i.last_seen, \"status\": $i.status, \"max_confidence\": $i.max_confidence, \"sources\": $join([$i.sources.name], \", \"), \"acked_on\": $join([$i.acks.source_id], \", \"), \"acked_by\": $join([$i.acks.by], \", \"), \"acknowledged_by\": $i.acknowledged_by, \"code\": ($l := $i.finding.code_location; $n := $l.function ? ($l.namespace ? ($substring($l.function, 0, $length($l.namespace)) = $l.namespace and $substring($l.function, $length($l.namespace), 1) in [\".\", \"\\\\\", \":\", \"#\"] ? $l.function : $l.namespace & ($contains($l.namespace, \"\\\\\") or $contains($l.namespace, \"::\") ? \"::\" : \".\") & $l.function) : $l.function) : $l.namespace; $f := $l.filepath ? $l.filepath & ($exists($l.lineno) ? \":\" & $string($l.lineno) : \"\") : undefined; $n and $f ? $n & \" (\" & $f & \")\" : ($n ? $n : $f)), \"ack\": \"Ack\", \"fix\": $i.finding.suggested_fix.recommendation ? $i.finding.suggested_fix.recommendation : $i.finding.suggestion, \"fix_for\": $replace($replace($i.finding.suggested_fix.framework, \"_generic\", \"\"), \"_\", \" \")}}) : []",
+              "root_selector": "$count($) > 0 ? $map($, function($i) {{\"finding\": $i.finding, \"first_seen\": $i.first_seen, \"last_seen\": $i.last_seen, \"status\": $i.status, \"detections\": $i.detections, \"extra_io_ops\": $i.avoidable_io_ops, \"count_gaps\": $join([$i.detections_gaps], \", \"), \"max_confidence\": $i.max_confidence, \"sources\": $join([$i.sources.name], \", \"), \"acked_on\": $join([$i.acks.source_id], \", \"), \"acked_by\": $join([$i.acks.by], \", \"), \"acknowledged_by\": $i.acknowledged_by, \"code\": ($l := $i.finding.code_location; $n := $l.function ? ($l.namespace ? ($substring($l.function, 0, $length($l.namespace)) = $l.namespace and $substring($l.function, $length($l.namespace), 1) in [\".\", \"\\\\\", \":\", \"#\"] ? $l.function : $l.namespace & ($contains($l.namespace, \"\\\\\") or $contains($l.namespace, \"::\") ? \"::\" : \".\") & $l.function) : $l.function) : $l.namespace; $f := $l.filepath ? $l.filepath & ($exists($l.lineno) ? \":\" & $string($l.lineno) : \"\") : undefined; $n and $f ? $n & \" (\" & $f & \")\" : ($n ? $n : $f)), \"ack\": \"Ack\", \"fix\": $i.finding.suggested_fix.recommendation ? $i.finding.suggested_fix.recommendation : $i.finding.suggestion, \"fix_for\": $replace($replace($i.finding.suggested_fix.framework, \"_generic\", \"\"), \"_\", \" \")}}) : []",
               "columns": [
                 {
                   "selector": "ack",
@@ -2645,6 +2689,21 @@
                 {
                   "selector": "finding.source_endpoint",
                   "text": "Endpoint",
+                  "type": "string"
+                },
+                {
+                  "selector": "detections",
+                  "text": "Detections",
+                  "type": "number"
+                },
+                {
+                  "selector": "extra_io_ops",
+                  "text": "Extra I/O ops",
+                  "type": "number"
+                },
+                {
+                  "selector": "count_gaps",
+                  "text": "Count gaps",
                   "type": "string"
                 },
                 {
@@ -2932,6 +2991,42 @@
               {
                 "matcher": {
                   "id": "byName",
+                  "options": "Detections"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 110
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Extra I/O ops"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 120
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Count gaps"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 160
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
                   "options": "Ack"
                 },
                 "properties": [
@@ -2957,7 +3052,7 @@
             "showHeader": true,
             "sortBy": [
               {
-                "displayName": "Last seen",
+                "displayName": "Extra I/O ops",
                 "desc": true
               }
             ]
@@ -2974,20 +3069,23 @@
                   "Service": 3,
                   "Grouping": 4,
                   "Endpoint": 5,
-                  "Status": 6,
-                  "First seen": 7,
-                  "Last seen": 8,
-                  "Sources": 9,
-                  "Acked on": 10,
-                  "Acked by": 11,
-                  "Acked via": 12,
-                  "Operation": 13,
-                  "Code": 14,
-                  "Suggestion": 15,
-                  "Fix for": 16,
-                  "Confidence": 17,
-                  "Trace": 18,
-                  "Signature": 19
+                  "Detections": 6,
+                  "Extra I/O ops": 7,
+                  "Count gaps": 8,
+                  "Status": 9,
+                  "First seen": 10,
+                  "Last seen": 11,
+                  "Sources": 12,
+                  "Acked on": 13,
+                  "Acked by": 14,
+                  "Acked via": 15,
+                  "Operation": 16,
+                  "Code": 17,
+                  "Suggestion": 18,
+                  "Fix for": 19,
+                  "Confidence": 20,
+                  "Trace": 21,
+                  "Signature": 22
                 },
                 "renameByName": {}
               }
@@ -3117,7 +3215,7 @@
           "type": "table",
           "id": 103,
           "title": "Correlated pairs",
-          "description": "One row per pair and daemon over the dashboard's time range, grouped from the same episodes: how many episodes, the highest confidence any of them reached, when the latest one started and whether one is still open. Pair opens the Hub's Correlations screen on that pair, once Hub URL is set.\n\nNeeds PerfSentinelHub 0.6.0. The read stops at 1000 episodes, so a wide range on a busy fleet can miss older pairs.",
+          "description": "One row per pair and daemon over the dashboard's time range, grouped from the same episodes: how many episodes, the highest trigger rate and lift any of them reached, the lowest q-value, when the latest one started and whether one is still open. Pair opens the Hub's Correlations screen on that pair, once Hub URL is set.\n\nNeeds PerfSentinelHub 0.6.0. Peak lift and Min q-value stay empty until the Hub returns them. The read stops at 1000 episodes, so a wide range on a busy fleet can miss older pairs.",
           "datasource": {
             "type": "yesoreyeram-infinity-datasource",
             "uid": "${DS_HUB}"
@@ -3143,7 +3241,7 @@
               "url_options": {
                 "method": "GET"
               },
-              "root_selector": "$count($) > 0 ? $each($ {pair_key & \"|\" & source_id: $}, function($v, $k) {($f := $v[0]; {\"pair\": $f.source.service & \" \" & $f.source.finding_type & \" -> \" & $f.target.service & \" \" & $f.target.finding_type, \"episodes\": $count($v), \"peak_confidence\": $max($v.peak_confidence), \"last_episode\": $max($v.started_at_ms), \"status\": $count($v[$not($exists(ended_at_ms)) or ended_at_ms = null]) > 0 ? \"active\" : \"closed\", \"daemon\": $f.source_name ? $f.source_name : $f.source_id, \"pair_key\": $f.pair_key})}) : []",
+              "root_selector": "$count($) > 0 ? $each($ {pair_key & \"|\" & source_id: $}, function($v, $k) {($f := $v[0]; {\"pair\": $f.source.service & \" \" & $f.source.finding_type & \" -> \" & $f.target.service & \" \" & $f.target.finding_type, \"episodes\": $count($v), \"peak_confidence\": $max($v.peak_confidence), \"peak_lift\": $max($v[peak_lift != null].peak_lift), \"min_q_value\": $min($v[min_q_value != null].min_q_value), \"last_episode\": $max($v.started_at_ms), \"status\": $count($v[$not($exists(ended_at_ms)) or ended_at_ms = null]) > 0 ? \"active\" : \"closed\", \"daemon\": $f.source_name ? $f.source_name : $f.source_id, \"pair_key\": $f.pair_key})}) : []",
               "columns": [
                 {
                   "selector": "pair",
@@ -3162,7 +3260,17 @@
                 },
                 {
                   "selector": "peak_confidence",
-                  "text": "Peak confidence",
+                  "text": "Peak trigger rate",
+                  "type": "number"
+                },
+                {
+                  "selector": "peak_lift",
+                  "text": "Peak lift",
+                  "type": "number"
+                },
+                {
+                  "selector": "min_q_value",
+                  "text": "Min q-value",
                   "type": "number"
                 },
                 {
@@ -3210,6 +3318,38 @@
                         "targetBlank": true
                       }
                     ]
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Peak lift"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 110
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Min q-value"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "sci"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 2
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 120
                   }
                 ]
               },
@@ -3283,10 +3423,12 @@
                   "Pair": 0,
                   "Status": 1,
                   "Episodes": 2,
-                  "Peak confidence": 3,
-                  "Last episode": 4,
-                  "Daemon": 5,
-                  "pair_key": 6
+                  "Peak trigger rate": 3,
+                  "Peak lift": 4,
+                  "Min q-value": 5,
+                  "Last episode": 6,
+                  "Daemon": 7,
+                  "pair_key": 8
                 },
                 "renameByName": {}
               }
@@ -3313,7 +3455,7 @@
     }
   ],
   "timezone": "browser",
-  "version": 16,
+  "version": 17,
   "annotations": {
     "list": [
       {

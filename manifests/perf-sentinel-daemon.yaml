@@ -28,9 +28,15 @@ data:
     [daemon.correlation]
     enabled = true
     window_minutes = 5
-    lag_threshold_ms = 60000
+    # 0.52.0 marks every pair approximate above 15000 (half the 30 s
+    # stratum). The k6 chains pair findings of one request, under 2 s
+    # apart (median 2 ms to 1.6 s for the order publish -> notification
+    # consumer pair), so the engine default fits. It stays under the 6 s pacing of
+    # scenarios/correlation-paced.js, which the q-value gate needs.
+    lag_threshold_ms = 5000
     min_co_occurrences = 2
-    min_confidence = 0.5
+    # min_confidence is deprecated since 0.52.0: the q-value gate
+    # (fdr_alpha, default 0.05) decides publication.
 
     # Ack store introduced in 0.5.20. JSONL appended on POST/DELETE,
     # compacted at startup. Storage path lives on the perf-sentinel-acks
@@ -327,7 +333,7 @@ metadata:
   labels:
     app.kubernetes.io/name: perf-sentinel-daemon
     app.kubernetes.io/part-of: perf-sentinel-lab
-    app.kubernetes.io/version: "0.51.1"
+    app.kubernetes.io/version: "0.52.0"
 spec:
   replicas: 1
   strategy:
@@ -340,7 +346,7 @@ spec:
       labels:
         app.kubernetes.io/name: perf-sentinel-daemon
         app.kubernetes.io/part-of: perf-sentinel-lab
-        app.kubernetes.io/version: "0.51.1"
+        app.kubernetes.io/version: "0.52.0"
     spec:
       automountServiceAccountToken: false
       # UID 65534 matches the upstream perf-sentinel scratch image USER.
@@ -353,7 +359,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: perf-sentinel
-          image: ghcr.io/institut-du-numerique-responsable/perf-sentinel@sha256:91c4b8b3b883d97b4cfe6933a2b7fe009bf05fe4e82c88281113ce6e6da4cae9  # 0.51.1
+          image: ghcr.io/institut-du-numerique-responsable/perf-sentinel@sha256:667240036cd997f5f425deb55fb63bdc331efa1e5a4ce0f4272edfd9e1ccb1bc  # 0.52.0
           imagePullPolicy: IfNotPresent
           args:
             - watch
