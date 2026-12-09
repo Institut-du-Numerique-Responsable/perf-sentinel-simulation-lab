@@ -6,7 +6,7 @@ validated end to end on the lab cluster, with an architecture diagram,
 the input/output capture types, the configuration knobs that matter,
 and the gotchas that bit us during validation.
 
-The 110 scenarios live under `scenarios/<name>/` and each one ships a
+The 111 scenarios live under `scenarios/<name>/` and each one ships a
 runnable `verify.sh` plus a focused `README.md`. The scripts are
 reproducible on a `make up-cni` + `make seed-services` +
 `make seed-electricity-maps` cluster.
@@ -369,6 +369,9 @@ Hub accepts through the NativeAOT image; it has its own section too.
 daemon forgets it: a pair active twice around a silence longer than its gap lands as two
 episodes, and an incident posted during the second overlaps it alone. It has its own section
 too.
+
+`hub-ack-kind` is the Hub 0.27.0 addition, the 0.52.0 acknowledgment kind through the Hub in both
+directions and into the detector precision. It has its own section too.
 
 `hub-detection-volume` is the 0.37.0 and 0.8.6 addition, the detection volume from two loopback
 daemons to a windowed read of the Hub, without the cluster. It has its own section too.
@@ -1542,7 +1545,7 @@ SKIP_RUNTIME=1 make verify-template-github-actions
 | template-jenkinsfile | jenkinsfile.groovy lint + runtime | yes | LOCAL ONLY (jenkinsfile-runner flaky) |
 | template-github-actions | github-actions.yml lint + act --list | yes | LOCAL ONLY (act-in-act convolu) |
 
-`make verify-all-scenarios` includes all 110 scenarios, in an order
+`make verify-all-scenarios` includes all 111 scenarios, in an order
 that preserves the inter-scenario artefact dependencies.
 
 `java-ci-capture` is the first lab scenario whose trace file is
@@ -3806,6 +3809,28 @@ second episode alone, the same read an incident's detail makes in the launcher.
 `peak_lift` above 0, a `min_q_value` in [0, 0.05] and a boolean `last_approximate`. The
 `emit_at.py` pair still passes the 0.52.0 q-value gate: with two endpoints the family holds two
 ordered pairs, and five rounds 4 s apart in one 30 s stratum leave a q-value near 1e-3.
+
+## hub-ack-kind (Hub 0.27.0 acknowledgment kind, both ways)
+
+`make verify-hub-ack-kind`. Needs the cluster, `make seed-daemon-local` and `make seed-hub-local`
+from the branches under test (or the published daemon the shared pair runs), the read key
+`scripts/bootstrap.sh` generates, and the Python packages of `tools/tracegen/requirements.txt`.
+About a minute.
+
+`ack-kind` proves the kind on the daemon alone, the Hub's tests prove the mirror, the relay and
+the precision count against a fake daemon, and neither sees the other. One isolated daemon with
+acks on and its own ack key, one Hub polling it every 5 s that holds that key as the source's ack
+credential and trusts `X-Forwarded-User` for the relay. Three N+1 findings sent with `emit_at.py`.
+
+1. An ack posted to the daemon with `kind: false_positive` is listed with that kind on the Hub's
+   `GET /api/sources/{id}/acks`.
+2. The Hub's relay with `kind: intentional` answers 204, the daemon's `GET /api/acks` lists it
+   typed and by the caller, and the mirror follows at once.
+3. `kind: wontfix` is a 400 at the Hub, and the daemon holds no ack of that finding.
+4. `GET /api/detectors/precision` counts `n_plus_one_sql`: 3 findings, 2 acked, 1
+   `false_positive`, 1 `intentional`, and with 2 typed acks `shown: false` and every share `null`.
+
+A Hub before 0.27.0 stops at the pre-flight, which asks for the precision route.
 
 ## hub-detection-volume (0.37.0 and 0.8.6 detection volume through the Hub)
 
