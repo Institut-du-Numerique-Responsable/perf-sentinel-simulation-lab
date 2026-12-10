@@ -115,6 +115,7 @@ tests:
               perf_sentinel_kind: memory_saturation
             exp_annotations:
               summary: 'shop/order-service: working set above 90% of its memory limit'
+              perf_sentinel_saturation: '0.9189049402872721'
 
   # === 4. No memory limit, no alert, no error, ever ===
   # The rule the example file calls "the one that fires BEFORE the crash" is
@@ -169,6 +170,7 @@ tests:
               perf_sentinel_kind: memory_saturation
             exp_annotations:
               summary: 'shop/order-service: working set above 90% of its memory limit'
+              perf_sentinel_saturation: '0.9189049402872721'
 
   # === 6. Deploy survives a duplicated owner series ===
   # The one that matters most. An unaggregated right-hand side of the
