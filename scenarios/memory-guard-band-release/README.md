@@ -35,11 +35,19 @@ mark is 85, so the band runs from 80 to 85.
 | T1 | with `trace_ttl_ms = 90000` the hold lasts 85 to 105 seconds |
 | T2 | the warning of that release names `90s` |
 
-The working set of an idle daemon is about 20 MiB, so one 2 MiB allocator step
-moves the ratio by 10 points, out of the band, and the guard then rightly keeps
-rejecting. The script waits a minute after start and re-pins the ratio every 5
-seconds during a hold. Without that, B and T fail on a sound daemon, observed on
-2026-11-05.
+The working set of an idle daemon is about 7 MiB, so one 2 MiB allocator step
+moves the ratio by some 25 points, across the whole 5-point band, and the guard
+then rightly keeps rejecting or resumes below the band. B and T held only when
+the working set happened to be larger, so they failed on a sound daemon: 0.52.1
+and 0.53.0 both missed T1 on 2026-12-10, and 0.53.0 missed B1 too. Each daemon
+is therefore warmed up first: 2,000 N+1 traces on distinct tables, whose
+findings and masked spans stay resident (`max_retained_traces = 2000`), bring
+the working set to about 110 MiB, where one allocator step moves the ratio under
+2 points. The script waits for those findings, then for seven working-set
+readings 5 seconds apart, each within 2 MiB of the one before (the set takes a
+second step down about 30 seconds after the findings land), before it places
+any ratio. It still re-pins the ratio every 5 seconds during a hold, since
+the warmed set drifts down by a few MiB over minutes.
 
 Against 0.42.0 the export still answers 503 after 91 seconds in the band, and
 B1, B2, B3, O1, T1 and T2 fail, observed on 2026-11-05.
@@ -58,4 +66,4 @@ make verify-memory-guard-band-release
 ./scenarios/memory-guard-band-release/verify.sh
 ```
 
-About 9 minutes. Report: `/tmp/scenario-memory-guard-band-release-report.md`.
+About 13 minutes. Report: `/tmp/scenario-memory-guard-band-release-report.md`.

@@ -20,7 +20,7 @@
 #   T1  with trace_ttl_ms = 90000 the hold lasts 90 seconds
 #   T2  the warning of that release names 90s
 #
-# Needs Docker with cgroup v2, curl and python3. Takes about 9 minutes. The image
+# Needs Docker with cgroup v2, curl and python3. Takes about 13 minutes. The image
 # resolves through scripts/resolve-image.sh.
 set -uo pipefail
 
@@ -41,6 +41,12 @@ WARNING="memory working set held at"
 ABOVE=0.92
 BAND=0.825
 BELOW=0.70
+# Warm-up: N+1 traces, one table each, so every trace leaves a finding and its
+# masked spans resident (max_retained_traces keeps them). About 110 MiB, on
+# which one 2 MiB allocator step moves the ratio under 2 points of the 5-point
+# band. An idle daemon sits near 7 MiB, where one step crosses the whole band.
+WARM_TRACES=2000
+WARM_MIN_BYTES=$((64 * 1024 * 1024))
 
 color_blue()  { printf "\033[34m%s\033[0m\n" "$*"; }
 color_green() { printf "\033[32m%s\033[0m\n" "$*"; }
@@ -108,6 +114,8 @@ start_daemon() { # start_daemon <extra [daemon] lines>
 [daemon]
 listen_address = "0.0.0.0"
 memory_high_water_pct = 85
+max_retained_traces = ${WARM_TRACES}
+findings_stdout = false
 $1
 EOF
   docker run -d --name "${NAME}" --memory 512m --memory-swap 512m \
@@ -116,9 +124,36 @@ EOF
     "${IMAGE}" watch -c /etc/perf-sentinel/config.toml >/dev/null || die "cannot start ${IMAGE}"
   for _ in $(seq 40); do curl -sf "${URL}/health" >/dev/null && break; sleep 0.5; done
   curl -sf "${URL}/health" >/dev/null || { docker logs "${NAME}" > "${TMP_DIR}/daemon.log" 2>&1; die "daemon never answered /health, see ${TMP_DIR}/daemon.log"; }
-  # The allocator's first steps land in the first minute, and one of them under
-  # the tight limit of the "above" leg could reach memory.max.
-  sleep 60
+  warm_up
+}
+# warm_up: post the warm-up batches, wait for their findings (one trace_ttl_ms
+# after the spans), then for seven working-set readings 5 seconds apart, each
+# within 2 MiB of the one before: the set takes a second step down some 30
+# seconds after the findings land. Placing a ratio before that would place it on
+# a moving base.
+warm_up() {
+  local f code ws="" prev="" steady=0 start=${SECONDS}
+  for f in "${TMP_DIR}"/warm-*.pb; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -X POST -H 'Content-Type: application/x-protobuf' \
+      --data-binary "@${f}" "${URL}/v1/traces")"
+    [ "${code}" = "200" ] || die "warm-up export answered ${code}"
+  done
+  until [ "$(curl -fsS "${URL}/api/findings?limit=1000" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" -ge 1000 ]; do
+    [ $((SECONDS - start)) -le 180 ] || die "warm-up findings never reached 1000 in 180s"
+    sleep 5
+  done
+  while [ "${steady}" -lt 6 ]; do
+    [ $((SECONDS - start)) -le 300 ] || die "working set never settled after the warm-up (last ${ws} bytes)"
+    sleep 5
+    ws="$(working_set)"
+    if [ -n "${prev}" ] && [ $((ws > prev ? ws - prev : prev - ws)) -le $((2 * 1024 * 1024)) ]; then
+      steady=$((steady + 1))
+    else
+      steady=0
+    fi
+    prev="${ws}"
+  done
+  [ "${ws}" -ge "${WARM_MIN_BYTES}" ] || die "warm-up left a ${ws}-byte working set, under ${WARM_MIN_BYTES}"
 }
 
 cleanup() { docker rm -f "${NAME}" >/dev/null 2>&1 || true; }
@@ -134,14 +169,63 @@ rm -rf "${TMP_DIR}" "${REPORT}"
 mkdir -p "${TMP_DIR}"
 cleanup
 
-# Ten empty spans: field 2 of ScopeSpans, length 0.
-python3 - "${TMP_DIR}" <<'PY'
+# Ten empty spans: field 2 of ScopeSpans, length 0. Then the warm-up batches:
+# per trace, a SERVER root and 12 SQL children with distinct ids on their own
+# table, an N+1 finding each.
+python3 - "${TMP_DIR}" "${WARM_TRACES}" <<'PY'
+import os
+import struct
 import sys
+import time
 
 def wrap(tag, inner):
     return bytes([tag, len(inner)]) + inner
 
-open(f"{sys.argv[1]}/small.pb", "wb").write(wrap(0x0A, wrap(0x12, b"\x12\x00" * 10)))
+out, total = sys.argv[1], int(sys.argv[2])
+open(f"{out}/small.pb", "wb").write(wrap(0x0A, wrap(0x12, b"\x12\x00" * 10)))
+
+def varint(n):
+    b = bytearray()
+    while True:
+        low, n = n & 0x7F, n >> 7
+        b.append(low | (0x80 if n else 0))
+        if not n:
+            return bytes(b)
+
+def field(num, wire, payload):
+    key = varint((num << 3) | wire)
+    return key + varint(len(payload)) + payload if wire == 2 else key + payload
+
+def text(num, value):
+    return field(num, 2, value.encode())
+
+def kv(num, key, value):
+    return field(num, 2, text(1, key) + field(2, 2, text(1, value)))
+
+def span(trace_id, span_id, parent, name, kind, start, end, attrs):
+    body = field(1, 2, trace_id) + field(2, 2, span_id)
+    if parent:
+        body += field(4, 2, parent)
+    body += text(5, name) + field(6, 0, varint(kind))
+    body += field(7, 1, struct.pack("<Q", start)) + field(8, 1, struct.pack("<Q", end))
+    return field(2, 2, body + b"".join(attrs))
+
+cols = ", ".join(f"col_{c}" for c in range(120))
+now = time.time_ns()
+resource = field(1, 2, kv(1, "service.name", "warm-svc"))
+for first in range(0, total, 200):
+    spans = []
+    for k in range(first, min(first + 200, total)):
+        tid, root = os.urandom(16), os.urandom(8)
+        spans.append(span(tid, root, None, "GET /warm", 2, now, now + 20_000_000,
+                          [kv(9, "http.route", "/warm")]))
+        for i in range(12):
+            t0 = now + (i + 1) * 1_000_000
+            spans.append(span(tid, os.urandom(8), root, "SELECT", 3, t0, t0 + 500_000,
+                              [kv(9, "db.system", "postgresql"),
+                               kv(9, "db.statement", f"SELECT {cols} FROM warm_{k} WHERE id = {i + 1}")]))
+    request = field(1, 2, resource + field(2, 2, b"".join(spans)))
+    open(f"{out}/warm-{first // 200:04d}.pb", "wb").write(request)
 PY
 
 start_daemon ""

@@ -4227,8 +4227,10 @@ the ack key, while a plain `GET /api/findings` stays open.
 
 ## memory-guard-band-release (0.42.1, memory guard release on a real cgroup)
 
-`make verify-memory-guard-band-release`. Needs Docker with cgroup v2, about 9
-minutes. The image resolves through `scripts/resolve-image.sh`.
+`make verify-memory-guard-band-release`. Needs Docker with cgroup v2, about 13
+minutes. The image resolves through `scripts/resolve-image.sh`. Each daemon is
+warmed to about 110 MiB with 2,000 N+1 traces first, so one allocator step cannot
+carry the ratio across the 5-point band.
 
 One throwaway container runs with `memory_high_water_pct = 85`, and `docker
 update --memory` moves `memory.max` live to place the working-set ratio above the
