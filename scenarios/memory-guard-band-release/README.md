@@ -52,6 +52,16 @@ the warmed set drifts down by a few MiB over minutes.
 Against 0.42.0 the export still answers 503 after 91 seconds in the band, and
 B1, B2, B3, O1, T1 and T2 fail, observed on 2026-11-05.
 
+## Not in the release gate
+
+`make verify-all-scenarios` leaves this scenario out, and
+`scripts/check-scenario-count.py` lists it as excluded with the reason: even
+warmed, the working set of the `trace_ttl_ms = 90000` daemon steps by 5 to 8 MiB
+every 30 to 60 seconds for minutes, so the T leg cannot hold a 5-point band. On
+2026-12-10 the warmed version passed the I, C, P, B, R and O legs in four runs
+out of four and the T leg in one out of four. Run it by hand, and read a T
+failure against that.
+
 ## Prerequisites
 
 - Docker with cgroup v2, `curl`, `python3`.

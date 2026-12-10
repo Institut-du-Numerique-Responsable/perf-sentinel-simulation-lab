@@ -6,7 +6,7 @@ validated end to end on the lab cluster, with an architecture diagram,
 the input/output capture types, the configuration knobs that matter,
 and the gotchas that bit us during validation.
 
-The 116 scenarios live under `scenarios/<name>/` and each one ships a
+The 115 scenarios live under `scenarios/<name>/` and each one ships a
 runnable `verify.sh` plus a focused `README.md`. The scripts are
 reproducible on a `make up-cni` + `make seed-services` +
 `make seed-electricity-maps` cluster.
@@ -401,7 +401,7 @@ Java agent attaches no `code.*` attributes to JDBC spans, so the
 plugin's navigation contract is not covered by a captured fixture and
 stays owned by the plugin's own anchor resolver tests.
 
-The release gate runs all 116. Each validated version is recorded in
+The release gate runs all 115. Each validated version is recorded in
 the upstream `release-gate/lab-validations.txt` ledger.
 
 ## Run
@@ -1547,7 +1547,7 @@ SKIP_RUNTIME=1 make verify-template-github-actions
 | template-jenkinsfile | jenkinsfile.groovy lint + runtime | yes | LOCAL ONLY (jenkinsfile-runner flaky) |
 | template-github-actions | github-actions.yml lint + act --list | yes | LOCAL ONLY (act-in-act convolu) |
 
-`make verify-all-scenarios` includes all 116 scenarios, in an order
+`make verify-all-scenarios` includes all 115 scenarios, in an order
 that preserves the inter-scenario artefact dependencies.
 
 `java-ci-capture` is the first lab scenario whose trace file is
@@ -4230,7 +4230,11 @@ the ack key, while a plain `GET /api/findings` stays open.
 `make verify-memory-guard-band-release`. Needs Docker with cgroup v2, about 13
 minutes. The image resolves through `scripts/resolve-image.sh`. Each daemon is
 warmed to about 110 MiB with 2,000 N+1 traces first, so one allocator step cannot
-carry the ratio across the 5-point band.
+carry the ratio across the 5-point band. It is not part of
+`make verify-all-scenarios`: the working set of its `trace_ttl_ms = 90000`
+daemon steps by 5 to 8 MiB for minutes after the warm-up, so the T leg cannot
+hold a 5-point band. Run it by hand; `scripts/check-scenario-count.py` lists it
+as excluded, with that reason.
 
 One throwaway container runs with `memory_high_water_pct = 85`, and `docker
 update --memory` moves `memory.max` live to place the working-set ratio above the
