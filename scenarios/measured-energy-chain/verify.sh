@@ -16,10 +16,11 @@
 #        warns. Direct evidence that the mock's metric name matches
 #        the daemon parser expectation (Kepler v0.10+
 #        `kepler_container_cpu_joules_total`).
-#   7.D  a traffic burst to a mapped service (order-service) makes the
-#        daemon report's per_service_energy_model[order-service] name a
-#        measured backend (scaphandre_rapl > kepler_ebpf > redfish_bmc >
-#        cloud_specpower), not the io_proxy_* estimate. This is the
+#   7.D  steady traffic to a mapped service (order-service) makes the
+#        daemon report's per_service_energy_model[order-service] name
+#        scaphandre_rapl, the top measured rank (scaphandre_rapl >
+#        kepler_ebpf > redfish_bmc > cloud_specpower), not the io_proxy_*
+#        estimate nor a lower rank. This is the
 #        "measured, not estimated" claim: the scraped joules were
 #        attributed to a service, not just received off the wire. The
 #        per-service tag is read, not the window-level energy_model,
@@ -27,8 +28,8 @@
 #
 # Why 7.A-7.C stay mock-side: they prove the daemon-to-mock plumbing
 # (NetworkPolicy, DNS, scraper config) is wired, a tighter signal than
-# the report and free of span-timing flakiness. 7.D pays the traffic
-# burst on purpose because attribution provenance is the one thing the
+# the report and free of span-timing flakiness. 7.D pays for the traffic
+# on purpose because attribution provenance is the one thing the
 # mock-side hit counts cannot show. The full precedence MATRIX across
 # every rank stays locked by upstream unit tests in
 # crates/sentinel-core/src/score/region_breakdown.rs, 7.D only asserts
@@ -50,13 +51,17 @@ REDFISH_WAIT_SEC="${REDFISH_WAIT_SEC:-75}"
 
 # 7.D config. Daemon API as port-forwarded by scripts/port-forward.sh,
 # the mapped service whose spans drive attribution, and the budget to
-# wait for a batch carrying a measured model. ENERGY_POLL_SEC must cover
-# one Scaphandre scrape (5s) plus a batch close.
+# wait for a batch carrying Scaphandre's model. A batch is scored once
+# trace_ttl_ms (30s in the lab config) has passed, and a Scaphandre entry
+# counts only while it is younger than three scrape intervals (15s). The
+# scraper learns a service's op count from a batch already scored, so the
+# first batch always reads a proxy and a later one, scored within 15s of a
+# scrape that saw those ops, reads scaphandre_rapl. Hence traffic for the
+# whole poll and a budget of the TTL plus several scrapes.
 DAEMON_URL="${DAEMON_URL:-http://localhost:14318}"
 ORDER_NS="${ORDER_NS:-shop}"
 ORDER_LOCAL_PORT="${ORDER_LOCAL_PORT:-18099}"
-TRAFFIC_REQUESTS="${TRAFFIC_REQUESTS:-40}"
-ENERGY_POLL_SEC="${ENERGY_POLL_SEC:-45}"
+ENERGY_POLL_SEC="${ENERGY_POLL_SEC:-90}"
 
 color_blue()  { printf "\033[34m%s\033[0m\n" "$*"; }
 color_green() { printf "\033[32m%s\033[0m\n" "$*"; }
@@ -68,7 +73,9 @@ die()  { color_red   "    error: $*"; cat "${REPORT}" 2>/dev/null || true; exit 
 # 7.D opens an ephemeral port-forward to order-service. Reap it on any
 # exit so a failed run never leaks a kubectl forward.
 PF_ORDER_PID=""
+TRAFFIC_PID=""
 cleanup() {
+  if [ -n "${TRAFFIC_PID}" ]; then kill "${TRAFFIC_PID}" 2>/dev/null || true; fi
   if [ -n "${PF_ORDER_PID}" ]; then kill "${PF_ORDER_PID}" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
@@ -176,8 +183,8 @@ step "7.D: measured energy reaches the carbon output (daemon report-side)"
 # 7.A-C prove the daemon scrapes the exporters. 7.D proves the scraped
 # energy is attributed: order-service is in the Scaphandre process_map
 # (exe bin/java, cmdline order-service.jar) and the Kepler
-# service_mappings (order-svc), so a traffic burst must surface a
-# measured per_service_energy_model[order-service]. A non-measured tag
+# service_mappings (order-svc), so steady traffic must surface a
+# per_service_energy_model[order-service] of scaphandre_rapl. A non-measured tag
 # here means the scrape landed but attribution fell through to the
 # proxy or intensity-only window tag.
 if ! curl -fsS "${DAEMON_URL}/api/status" >/dev/null 2>&1; then
@@ -206,12 +213,14 @@ else
   if [ "${order_ready}" != yes ]; then
     VERDICTS+=("FAIL: 7.D order-service not reachable on localhost:${ORDER_LOCAL_PORT} within 60s")
   else
-    # Drive an N+1 SQL fault burst so order-service spans land in the
-    # daemon's scoring window.
-    for _ in $(seq 1 "${TRAFFIC_REQUESTS}"); do
+    # Keep N+1 SQL fault traffic flowing for the whole poll, so batches of
+    # order-service spans keep closing after Scaphandre has seen the first.
+    while true; do
       curl -fsS -X POST -H 'Content-Type: application/json' -d '{}' \
         "http://localhost:${ORDER_LOCAL_PORT}/api/fault/n-plus-one-sql" >/dev/null 2>&1 || true
-    done
+      sleep 0.25
+    done &
+    TRAFFIC_PID=$!
 
     # Assert the PER-SERVICE energy model for order-service, not the
     # window-level green_summary.energy_model. The window tag is
@@ -221,11 +230,10 @@ else
     # electricity_maps_api at the window level. The per-service tag is
     # measured_model.unwrap_or(window_model): it stays scaphandre_rapl when
     # attribution resolves and only inherits the window tag when the
-    # service had no measured span. That also pins the verdict to the burst
+    # service had no measured span. That also pins the verdict to the traffic
     # target rather than any ambient measured service.
-    # Keep polling while empty or non-measured (a batch can close before
-    # the first Scaphandre sample for the window exists); break on the
-    # first measured reading, else retain the last for the message.
+    # Keep polling until Scaphandre's model shows, else retain the last
+    # reading for the message.
     SVC="order-service"
     ENERGY_MODEL=""; ENERGY_KWH="0.0"
     deadline=$(( $(date +%s) + ENERGY_POLL_SEC ))
@@ -246,16 +254,18 @@ PY
 ) || PARSED="|0.0"
       ENERGY_MODEL="${PARSED%%|*}"
       ENERGY_KWH="${PARSED#*|}"
-      case "${ENERGY_MODEL}" in
-        scaphandre_rapl|kepler_ebpf|redfish_bmc|cloud_specpower) break ;;
-      esac
+      [ "${ENERGY_MODEL}" = scaphandre_rapl ] && break
     done
+    kill "${TRAFFIC_PID}" 2>/dev/null || true
+    TRAFFIC_PID=""
 
     case "${ENERGY_MODEL}" in
-      scaphandre_rapl|kepler_ebpf|redfish_bmc|cloud_specpower)
-        VERDICTS+=("PASS: 7.D per_service_energy_model[${SVC}]=${ENERGY_MODEL} (measured), per_service_energy_kwh=${ENERGY_KWH}, scraped energy attributed to ${SVC}") ;;
+      scaphandre_rapl)
+        VERDICTS+=("PASS: 7.D per_service_energy_model[${SVC}]=${ENERGY_MODEL} (measured, top rank), per_service_energy_kwh=${ENERGY_KWH}, scraped energy attributed to ${SVC}") ;;
+      kepler_ebpf|redfish_bmc|cloud_specpower)
+        VERDICTS+=("FAIL: 7.D per_service_energy_model[${SVC}]=${ENERGY_MODEL} after ${ENERGY_POLL_SEC}s: measured, but Scaphandre's process_map did not resolve ${SVC}, so the top rank never won") ;;
       "")
-        VERDICTS+=("FAIL: 7.D ${SVC} absent from per_service_energy_model after ${ENERGY_POLL_SEC}s (burst produced no scored spans, or daemon predates per-service attribution)") ;;
+        VERDICTS+=("FAIL: 7.D ${SVC} absent from per_service_energy_model after ${ENERGY_POLL_SEC}s (the traffic produced no scored spans, or daemon predates per-service attribution)") ;;
       *)
         VERDICTS+=("FAIL: 7.D per_service_energy_model[${SVC}]=${ENERGY_MODEL} is not a measured energy backend (Scaphandre process_map / Kepler service_mappings did not resolve ${SVC}, it inherited the window proxy/intensity tag)") ;;
     esac

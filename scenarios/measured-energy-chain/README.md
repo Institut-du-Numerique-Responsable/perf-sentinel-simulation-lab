@@ -27,27 +27,31 @@ mocks (`manifests/kepler-mock.yaml`, `manifests/redfish-mock.yaml`).
   the wire-format fidelity, the way sub-test 7 of
   `scaphandre-mock-validation` does for Scaphandre labels.
 - **7.D measured-energy attribution**: 7.A-7.C prove the scrape lands,
-  7.D proves the scraped joules are attributed to a service. A traffic
-  burst to `order-service` (in the Scaphandre process_map as
+  7.D proves the scraped joules are attributed to a service. Steady
+  traffic to `order-service` (in the Scaphandre process_map as
   `bin/java` + `order-service.jar`, and the Kepler service_mappings as
   `order-svc`) must make the daemon report's
-  `per_service_energy_model["order-service"]` name a measured backend
-  (`scaphandre_rapl > kepler_ebpf > redfish_bmc > cloud_specpower`),
-  not the `io_proxy_*` estimate. The per-service tag is read on purpose,
+  `per_service_energy_model["order-service"]` name `scaphandre_rapl`,
+  the top measured rank (`scaphandre_rapl > kepler_ebpf > redfish_bmc >
+  cloud_specpower`), not the `io_proxy_*` estimate nor a lower rank. The per-service tag is read on purpose,
   not the window-level `green_summary.energy_model`: the window tag is
   `select_co2_model_tag(flags)`, which Electricity Maps masks to
   `electricity_maps_api` whenever real-time intensity is active, so it
   cannot distinguish measured from proxy energy. The per-service tag is
   `measured_model.unwrap_or(window_model)`, unmasked when attribution
-  resolves and pinned to the burst target. This is the "measured, not
+  resolves and pinned to the traffic target. This is the "measured, not
   estimated" claim end to end: precedence picked a measured source AND
   that source's energy reached the carbon output. A non-measured tag
   here means the scrape succeeded but attribution silently fell through,
   the exact class of the `exe` full-path trap the process_map guards
-  against. Tunables: `TRAFFIC_REQUESTS` (default 40),
-  `ENERGY_POLL_SEC` (default 45, covers one Scaphandre scrape plus a
-  batch close), `ORDER_NS` (default `shop`), `ORDER_LOCAL_PORT`
-  (default 18099).
+  against. The traffic runs for the whole poll because Scaphandre can
+  only price a batch scored within 15 s (three scrapes) of a scrape that
+  saw the service's ops, and the scraper learns those ops from a batch
+  already scored: a single burst closes one batch, which reads a proxy,
+  or a Redfish entry left by earlier traffic, which stays valid 180 s.
+  Tunables: `ENERGY_POLL_SEC` (default 90, the 30 s trace TTL plus
+  several Scaphandre scrapes), `ORDER_NS` (default `shop`),
+  `ORDER_LOCAL_PORT` (default 18099).
 
 ## What this scenario does NOT cover
 
