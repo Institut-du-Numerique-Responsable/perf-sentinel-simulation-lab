@@ -6,7 +6,7 @@ validated end to end on the lab cluster, with an architecture diagram,
 the input/output capture types, the configuration knobs that matter,
 and the gotchas that bit us during validation.
 
-The 112 scenarios live under `scenarios/<name>/` and each one ships a
+The 113 scenarios live under `scenarios/<name>/` and each one ships a
 runnable `verify.sh` plus a focused `README.md`. The scripts are
 reproducible on a `make up-cni` + `make seed-services` +
 `make seed-electricity-maps` cluster.
@@ -197,6 +197,7 @@ Findings produced by the standard rule omit the field.
 | [`detection-volume`](#detection-volume-0370-detections-counted-past-the-findings-ring) | 0.37.0 detection ledger: exact count past a small findings ring, cursor paging, a new ledger on restart, the push and its drain | local binary | PASS   |
 | [`detection-carbon`](#detection-carbon-0380-the-days-avoidable-carbon-in-the-ledger) | 0.38.0 detection ledger carbon: the day's avoidable gCO2 and I/O sums on the API and the push, a carbon-only resend, absent with green off | local binary | PASS   |
 | [`grid-intensity-2025`](#grid-intensity-2025-0521-ember-2025-grid-rows) | 0.52.1 grid intensities from Ember 2025: Belgium and Australia, annual and hourly, control binary | local binary | PASS   |
+| [`spring-observation-signals`](#spring-observation-signals-0530-micrometer-observation-signals) | 0.53.0 Spring Boot 4 through Micrometer Observation: `uri` templates, the N+1 pause window, Hibernate aliases, Pulsar, Rabbit and JMS publishes and listeners, over OTLP, Zipkin and the daemon, control binary | local binary + Docker | PASS   |
 | [`card-signal`](#card-signal-0390-runs-under-a-watched-threshold) | 0.39.0 card signal: a Hub `watch` list makes the daemon count runs at or under a slow threshold (`below_threshold_passes`, `detections: 0`), `thresholds` on each day, nothing without `watch`, the list lost on restart | local binary | PASS   |
 | [`card-cli`](#card-cli-0390-share-card-commands) | 0.39.0 share cards: keygen, render of 3 angles in png/pdf/svg/jxl, verify-card offline, a retouched PNG, C3 refusals, `--online` through a fake DoH and well-known origin | local binary | PASS   |
 | [`hub-recap`](#hub-recap-090-review-recap-reports-and-deliveries) | Hub 0.9.0 recap: the 0.38.0 day carbon priced, actions and labels, frozen reports signed to a webhook and mailed, a report hidden from another reader; Hub 0.18.0 action hand-over and a delivery held until `DeliverAt` | local Hub + local binary | PASS   |
@@ -1546,7 +1547,7 @@ SKIP_RUNTIME=1 make verify-template-github-actions
 | template-jenkinsfile | jenkinsfile.groovy lint + runtime | yes | LOCAL ONLY (jenkinsfile-runner flaky) |
 | template-github-actions | github-actions.yml lint + act --list | yes | LOCAL ONLY (act-in-act convolu) |
 
-`make verify-all-scenarios` includes all 112 scenarios, in an order
+`make verify-all-scenarios` includes all 113 scenarios, in an order
 that preserves the inter-scenario artefact dependencies.
 
 `java-ci-capture` is the first lab scenario whose trace file is
@@ -4117,6 +4118,40 @@ Jaeger JSON, `jaeger-query` on 2.20 and on 2.21, and the daemon. Run against
 0.25.4, Q21, Q21-empty and Q21-badpath fail on the v1 404 and everything else
 passes, Q20 included. Run against 0.25.1, the method and status checks also
 fail, Q20 among them, and B0, O1, Z1 and J1 pass on every version.
+
+## spring-observation-signals (0.53.0, Micrometer Observation signals)
+
+`make verify-spring-observation-signals`. Self-contained: a local release
+binary, JDK 25, Maven, python3 and Docker for a throwaway Pulsar and RabbitMQ
+(Artemis is embedded). No cluster. Around a minute once Maven has its
+dependencies and the images are pulled.
+
+Two Spring Boot 4.1.1 apps traced through Micrometer Observation, no agent.
+The first loops a RestClient over 6 user names (`/api/users/{name}/access`)
+and 16 calls of about 55 ms (`/api/slow/{id}`), then runs a warm Hibernate
+lazy-load loop through datasource-micrometer. It is read over OTLP through
+`perf-sentinel capture`, as Zipkin v2 JSON and through the daemon's OTLP
+receiver. 0.53.0 has to report `n_plus_one_http` x6 on the name template (the
+`uri` tag, #314) under one signature on both formats, `n_plus_one_http` x16 on
+the slow loop at the default 500 ms window although its starts span about
+900 ms (#317), and `n_plus_one_sql` with the `java_jpa` fix on the warm lazy
+loads (Hibernate aliases, #316). The daemon has to report the two HTTP
+findings under the batch signatures.
+
+The second app publishes through `PulsarTemplate`, `RabbitTemplate`,
+`JmsTemplate` and a Spring Integration channel, none of which sets
+`messaging.system`, and three listeners run one SQL statement each per message
+(#315). Run as one service, 0.53.0 reports `n_plus_one_messaging` on `pulsar
+orders`, `rabbitmq orders-q` and `unknown orders-jms`, nothing for the channel
+sends, and the listener SQL keeps the publishing route `/batch`. Run as a
+publisher and a consumer instance in one capture, the consumer service's SQL
+findings name `pulsar persistent://public/default/orders`, `rabbitmq orders-q`
+and `unknown orders-jms`.
+
+On 2026-12-10, 0.53.0 PASS. 0.52.1 failed H1, H2, H3, M1, M3 and D1: no
+finding on the names, only `excessive_fanout` and `chatty_service` on the slow
+loop, `redundant_sql` on the lazy loads, no messaging event, and `unknown` as
+the consumer endpoint. B0, S1, S2 and M2 pass on both.
 
 ## hibernate-alias-suggestion (0.25.3, JPA fix without a Hibernate span)
 
