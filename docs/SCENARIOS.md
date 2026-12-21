@@ -6,7 +6,7 @@ validated end to end on the lab cluster, with an architecture diagram,
 the input/output capture types, the configuration knobs that matter,
 and the gotchas that bit us during validation.
 
-The 115 scenarios live under `scenarios/<name>/` and each one ships a
+The 116 scenarios live under `scenarios/<name>/` and each one ships a
 runnable `verify.sh` plus a focused `README.md`. The scripts are
 reproducible on a `make up-cni` + `make seed-services` +
 `make seed-electricity-maps` cluster.
@@ -401,7 +401,7 @@ Java agent attaches no `code.*` attributes to JDBC spans, so the
 plugin's navigation contract is not covered by a captured fixture and
 stays owned by the plugin's own anchor resolver tests.
 
-The release gate runs all 115. Each validated version is recorded in
+The release gate runs all 116. Each validated version is recorded in
 the upstream `release-gate/lab-validations.txt` ledger.
 
 ## Run
@@ -1482,6 +1482,27 @@ make verify-sarif-warnings-ng
 ANALYSIS_MODEL_VERSION=14.21.0 make verify-sarif-warnings-ng
 ```
 
+### batch-analysis-threads
+
+Since 0.56.0 the batch commands analyze on one thread per core. The
+scenario runs `analyze` on 24,000 generated events and checks that the
+thread count never shows in the report, and that a memory cap keeps the
+run on one thread:
+
+- **T1** JSON and SARIF are the same on 1, 8 and the default threads
+- **T2** they equal those of 0.55.0, the last single-threaded release
+- **T3** under `--memory-limit-mib 200` the default completes, same report
+- **T4** under the cap, `RAYON_NUM_THREADS=0` behaves as unset
+- **T5** under the cap, 32 threads abort: the cap bites. T3 and T4 only
+  catch a lost default on a host with 12 cores or more
+
+Docker only, no cluster.
+
+```bash
+make verify-batch-analysis-threads
+CAP_MIB=208 make verify-batch-analysis-threads
+```
+
 ### template-gitlab-ci
 
 Validates the upstream `docs/ci-templates/gitlab-ci.yml` at the tag the
@@ -1543,11 +1564,12 @@ SKIP_RUNTIME=1 make verify-template-github-actions
 | ci-shift-left | clean / regression / acked workflow | yes (primary) | yes |
 | output-formats-coverage | json/sarif/text/html, diff, cap loader | yes (primary) | yes |
 | sarif-warnings-ng | SARIF read by the Warnings NG parser | yes | yes |
+| batch-analysis-threads | same report on any thread count, one thread under the memory cap | yes | no |
 | template-gitlab-ci | gitlab-ci.yml lint + E2E | yes | LOCAL ONLY (GitLab CE RAM) |
 | template-jenkinsfile | jenkinsfile.groovy lint + runtime | yes | LOCAL ONLY (jenkinsfile-runner flaky) |
 | template-github-actions | github-actions.yml lint + act --list | yes | LOCAL ONLY (act-in-act convolu) |
 
-`make verify-all-scenarios` includes all 115 scenarios, in an order
+`make verify-all-scenarios` includes all 116 scenarios, in an order
 that preserves the inter-scenario artefact dependencies.
 
 `java-ci-capture` is the first lab scenario whose trace file is
