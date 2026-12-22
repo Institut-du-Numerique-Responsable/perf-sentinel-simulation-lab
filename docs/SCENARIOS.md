@@ -2776,6 +2776,14 @@ billed once, 41 percent away from a reading stacked on the ceiling.
 percent over 20 s, with the watts taken from the embedded SPECpower
 table, and the script refuses to run when those rows move.
 
+Four more legs since 0.57.0. **D7** and **D8** a Graviton5 class
+(`db.r9g.large`) and an `x` family class (`db.x2g.large`) are refused
+with their reason. **D9** a `[green.cloud]` section that lists no service
+and has no host `cpu_query` loads with a warning, and stays silent once a
+host sets one. **G4** an `m8i.xlarge` host bills on the Granite Rapids
+envelope, where the Emerald Rapids one of 0.56.0 reads about 75 percent
+more.
+
 ## archive-integrity-chain (0.9.25 hash chain over the window archive)
 
 `make verify-archive-integrity-chain`. Self-contained: a local release

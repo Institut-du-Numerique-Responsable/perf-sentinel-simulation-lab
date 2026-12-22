@@ -14,6 +14,9 @@
 #         (the error names the indexes and never echoes the query), hosts next
 #         to a top-level nodes, under placement = "shared", next to
 #         [green.alumet.database], and a section without hosts still loading.
+#   D7-D9 (0.57.0) config: a Graviton5 class and an x family class are refused
+#         with their reason, and a [green.cloud] section that reads nothing
+#         warns while one with a host cpu_query does not.
 #   G1    both groups live: model cloud_specpower, database power equal to the
 #         SPECpower envelope of each group at its CPU, summed.
 #   G2    the reader's query answers empty: the figure turns database_specpower
@@ -22,6 +25,8 @@
 #   G3    the reader comes back: cloud_specpower again, and the energy over the
 #         outage and recovery is billed once, the reader's first reading, which
 #         reaches back over the outage, dropped.
+#   G4    (0.57.0) an m8i host bills on the Granite Rapids envelope, not the
+#         Emerald Rapids one of 0.56.0 and before.
 #   B1    broker groups next to database groups: messaging_waste on
 #         cloud_specpower, broker power equal to its groups' envelope.
 #
@@ -51,7 +56,8 @@ SCRAPE_SECS=1
 STALENESS_SECS=$((SCRAPE_SECS * 3))
 
 # Watts from the embedded SPECpower table (table_data.rs), idle and max.
-# r6i.xlarge 3.7/16.6, r6i.large 1.9/8.3, m5.large 1.4/8.1 (checked at start).
+# r6i.xlarge 3.7/16.6, r6i.large 1.9/8.3, m5.large 1.4/8.1, m8i.xlarge 2.3/10.1
+# (checked at start).
 WRITER_Q='avg(aws_rds_cpuutilization_average{dbinstance_identifier="orders-writer"})'
 READER_Q='avg(aws_rds_cpuutilization_average{dbinstance_identifier=~"orders-reader-.*"})'
 BROKER_A_Q='avg(aws_kafka_cpu_user_average{cluster="bus-a"})'
@@ -60,6 +66,8 @@ WRITER_CPU=50
 READER_CPU=90
 BROKER_A_CPU=40
 BROKER_B_CPU=70
+XEON6_Q='avg(aws_rds_cpuutilization_average{dbinstance_identifier="orders-xeon6"})'
+XEON6_CPU=80
 
 # Tolerance on a mean power over a measured stretch. One scoring window of lag
 # at either end is about 5 percent over 20 s; the alternatives each leg must
@@ -94,7 +102,7 @@ trap cleanup EXIT
 [ -x "${PERF_SENTINEL_LOCAL_BIN}" ] || die "no local binary at ${PERF_SENTINEL_LOCAL_BIN} (cargo build --release -p perf-sentinel first)"
 command -v python3 >/dev/null 2>&1 || die "python3 is required"
 TABLE="${PERF_SENTINEL_REPO_PATH}/crates/sentinel-core/src/score/cloud_energy/table_data.rs"
-for row in '("r6i.xlarge", 3.7, 16.6)' '("r6i.large", 1.9, 8.3)' '("m5.large", 1.4, 8.1)'; do
+for row in '("r6i.xlarge", 3.7, 16.6)' '("r6i.large", 1.9, 8.3)' '("m5.large", 1.4, 8.1)' '("m8i.xlarge", 2.3, 10.1)'; do
   grep -qF "${row}" "${TABLE}" || die "SPECpower row ${row} moved in ${TABLE}: update the watts above"
 done
 
@@ -105,6 +113,9 @@ W_READER="$(watts 2 1.9 8.3 ${READER_CPU})"
 W_READER_CEIL="$(python3 -c "print(2 * 8.3)")"
 W_WRITER_CEIL="$(python3 -c "print(1 * 16.6)")"
 W_BROKER="$(python3 -c "print(round($(watts 1 1.4 8.1 ${BROKER_A_CPU}) + $(watts 2 1.4 8.1 ${BROKER_B_CPU}), 3))")"
+
+W_XEON6="$(watts 1 2.3 10.1 ${XEON6_CPU})"
+W_XEON6_EMERALD="$(watts 1 3.3 17.9 ${XEON6_CPU})"  # the 0.56.0 row
 
 # ── Prometheus stand-in ──────────────────────────────────────────────────────
 # Answers /api/v1/query with one series per known query, read from STATE on
@@ -398,6 +409,33 @@ else
   assert_fail D6 "a section without hosts refused: $(printf '%s' "${out}" | head -3)"
 fi
 
+for case in "D7|db.r9g.large|Graviton5" "D8|db.x2g.large|16 to 32 GiB of memory per vCPU"; do
+  IFS='|' read -r leg type reason <<<"${case}"
+  cfg="$(printf '%s' "${leg}" | tr D d).toml"
+  write_config "${cfg}" "placement = \"dedicated\"
+nodes = 1
+instance_type = \"${type}\""
+  expect_reject "${leg}" "${cfg}" "${reason}"
+done
+
+# D9: the same file with and without its host section, only the first one is idle.
+IDLE="[green.cloud] reads nothing"
+write_config d9-read.toml "placement = \"dedicated\"
+nodes = 1
+instance_type = \"db.r6i.large\"
+cpu_query = '${READER_Q}'"
+sed '/^\[green.database_static\]/,$d' "${TMP_DIR}/d9-read.toml" > "${TMP_DIR}/d9-idle.toml"
+load_log() { "${PERF_SENTINEL_LOCAL_BIN}" analyze --config "${TMP_DIR}/$1" --input "${TMP_DIR}/empty.json" 2>&1; }
+if ! idle_out="$(load_log d9-idle.toml)" || ! read_out="$(load_log d9-read.toml)"; then
+  assert_fail D9 "a [green.cloud] section alone, or with one host query, was refused"
+elif ! printf '%s' "${idle_out}" | grep -qF -- "${IDLE}"; then
+  assert_fail D9 "a [green.cloud] section that reads nothing loads without a warning"
+elif printf '%s' "${read_out}" | grep -qF -- "${IDLE}"; then
+  assert_fail D9 "the idle warning fires although a host sets a cpu_query"
+else
+  assert_pass D9 "a [green.cloud] section that reads nothing warns, one with a host cpu_query does not"
+fi
+
 # ── G: database groups live, one silenced, recovered ────────────────────────
 step "G: database groups against the cloud scraper"
 set_cpu "${WRITER_Q}" "${WRITER_CPU}"
@@ -470,6 +508,30 @@ else
   assert_fail G3 "database_waste never returned to cloud_specpower (last: '$(waste_model database_waste)')"
 fi
 stop_daemon
+
+set_cpu "${XEON6_Q}" "${XEON6_CPU}"
+write_config xeon6.toml "placement = \"dedicated\"
+region = \"${REGION}\"
+nodes = 1
+instance_type = \"db.m8i.xlarge\"
+cpu_query = '${XEON6_Q}'"
+if start_daemon xeon6.toml daemon-xeon6.log; then
+  start_seeding 0
+  if wait_model database_waste cloud_specpower 20; then
+    sleep 3
+    w="$(mean_watts "${DB_COUNTER}")"
+    if within "${w}" "${W_XEON6}"; then
+      assert_pass G4 "m8i.xlarge host: ${w} W against ${W_XEON6} W on Granite Rapids (${W_XEON6_EMERALD} W on Emerald Rapids)"
+    else
+      assert_fail G4 "m8i.xlarge host: ${w} W, expected ${W_XEON6} W (${W_XEON6_EMERALD} W on Emerald Rapids)"
+    fi
+  else
+    assert_fail G4 "database_waste never reached cloud_specpower (last: '$(waste_model database_waste)')"
+  fi
+  stop_daemon
+else
+  assert_fail G4 "daemon refused the m8i host: $(tail -5 "${TMP_DIR}/daemon-xeon6.log")"
+fi
 
 # ── B: broker groups next to database groups ─────────────────────────────────
 step "B: broker groups"
