@@ -24,6 +24,8 @@
 #   I  the three deprecated `[green]` keys warn and are ignored: the carbon
 #      total is unchanged by `include_network_transport = false`, and a zeroed
 #      embodied coefficient falls back to the default instead of erasing M.
+#   I2 0.58.0: the embodied term is bounded x/35.7 on the default coefficient
+#      and x/3 on a declared one, the avoidable bounds do not move.
 #   J  `detection_config` is stamped on the report, and a report without it
 #      still loads.
 #   K  an absent carbon figure names its OWN cause: green off with a live
@@ -276,6 +278,43 @@ if [ "${I_OFF_RC}" = "0" ] && [ "${I_REF_RC}" = "0" ] && [ "${I_WARNS}" -ge 3 ] 
   assert_pass "I" "${I_WARNS} deprecation warnings, both runs load, identical carbon total, methodology still '${I_METH}'"
 else
   assert_fail "I" "rc=${I_OFF_RC}/${I_REF_RC}, warnings=${I_WARNS} (want >=3), totals identical=${I_SAME}, methodology=${I_METH}"
+fi
+
+# --- I2: the embodied bound follows the coefficient (0.58.0) ----------------
+# The default also assumes a request rate, so its bound is wider. The factor is
+# read back from the report: what total.high holds beyond the operational term.
+step "I2: the default embodied coefficient is bounded wider than a declared one"
+I_DECL="${TMP_DIR}/i-decl"; rm -rf "${I_DECL}"; mkdir -p "${I_DECL}"
+cat > "${I_DECL}/.perf-sentinel.toml" <<'EOF'
+[green]
+enabled = true
+default_region = "FR"
+embodied_carbon_per_request_gco2 = 0.0011
+EOF
+I_DECL_RC="$(run_case "${I_DECL}")"
+if I2="$(python3 - "${I_REF}/out.json" "${I_DECL}/out.json" "${I_OFF}/out.json" <<'PY'
+import json, sys
+co2 = [json.load(open(p))["green_summary"]["co2"] for p in sys.argv[1:]]
+def factors(c):
+    m, t = c["embodied_gco2"], c["total"]
+    if c.get("transport_gco2"): sys.exit("a transport term hides the embodied one")
+    return ((t["high"] - c["operational_gco2_high"]) / m, m / (t["low"] - c["operational_gco2_low"]))
+default, declared, zeroed = (factors(c) for c in co2)
+checks = {
+  "model v3": all(c["uncertainty_model"] == "ghg_lognormal_bounds_v3" for c in co2),
+  "default x/35.7": all(abs(f - 35.667) < 0.01 for f in default),
+  "declared x/3": all(abs(f - 3.0) < 0.001 for f in declared),
+  "a zero is the default": all(abs(a - b) < 1e-6 for a, b in zip(zeroed, default)),
+  "avoidable unchanged": co2[0]["avoidable"] == co2[1]["avoidable"],
+}
+bad = [k for k, v in checks.items() if not v]
+if bad: sys.exit("FAILED: %s (default %s, declared %s)" % (", ".join(bad), default, declared))
+print("default x%.1f and /%.1f, declared x%.1f and /%.1f" % (default + declared))
+PY
+)"; then
+  assert_pass "I2" "${I2}, avoidable bounds identical"
+else
+  assert_fail "I2" "rc=${I_DECL_RC}, ${I2}"
 fi
 
 # --- J: detection_config is additive ----------------------------------------

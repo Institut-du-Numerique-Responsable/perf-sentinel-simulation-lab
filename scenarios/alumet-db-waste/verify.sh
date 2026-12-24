@@ -585,7 +585,7 @@ PY
       fi
       # 0.51.0: the daemon archives per-term bounds, so the period publishes
       # the four aggregate bounds around their figures, the model and its
-      # factor table. Since 0.55.0 (ghg_lognormal_bounds_v2) the measured host
+      # factor table. Since 0.55.0 (ghg_lognormal_bounds_v2, v3 since 0.58.0) the measured host
       # row is the RAPL factor, /1.5 below and x3.5 above, like energy_rapl.
       if bnd="$(python3 - "${TMP_DIR}/b-disclosure.json" <<'PY'
 import json, sys
@@ -602,11 +602,13 @@ checks = {
   "low <= potential <= high": all(k in a for k in six)
       and a["estimated_optimization_potential_kgco2eq_low"] <= a["estimated_optimization_potential_kgco2eq"]
       <= a["estimated_optimization_potential_kgco2eq_high"],
-  "model": m.get("uncertainty_model") == "ghg_lognormal_bounds_v2",
+  "model": m.get("uncertainty_model") == "ghg_lognormal_bounds_v3",
   "factor table": len(rows) > 0 and all(f.get("basis") in ("sourced", "judgement") for f in rows.values()),
   "measured host row /1.5 / x3.5": (host.get("low_factor"), host.get("high_factor")) == (1.5, 3.5),
   "host row is the RAPL row": (host.get("low_factor"), host.get("high_factor"))
       == ((rows.get("energy_rapl") or {}).get("low_factor"), (rows.get("energy_rapl") or {}).get("high_factor")),
+  "default request rate row x/30": tuple((rows.get("embodied_default_request_rate") or {}).get(k)
+      for k in ("low_factor", "high_factor")) == (30.0, 30.0),
   "no omission disclaimer": not any(d.startswith("Carbon bounds are omitted")
       for d in (r.get("notes") or {}).get("disclaimers", [])),
 }

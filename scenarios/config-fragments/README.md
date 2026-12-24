@@ -76,6 +76,9 @@ analyzed" wording no longer exists.
   zeroed `embodied_carbon_per_request_gco2` falls back to the default instead of
   refusing to boot, which matters because the same code path runs at daemon
   startup: an upgrade must not turn a running daemon into a boot failure.
+- **The embodied bound follows the coefficient (0.58.0).** The default
+  `0.001 g` per request is bounded at about ×/÷35.7, because it also assumes a
+  request rate, and a declared value at ×/÷3. The avoidable bounds do not move.
 - **Each absent carbon figure names its own cause.** Green off with a live
   Electricity Maps scraper prints `not computed ([green] enabled = false)`.
   A run with no traces prints `not computed (no traces analyzed)`. Neither
