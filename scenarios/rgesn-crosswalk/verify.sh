@@ -53,10 +53,9 @@ EXPECTED='{
   "n_plus_one_http":  ["7.1","6.1"],
   "redundant_sql":    ["7.1","6.5"],
   "redundant_http":   ["7.1","6.5"],
-  "chatty_service":   ["4.9","4.10","6.1"],
+  "chatty_service":   ["4.9","6.1"],
   "excessive_fanout": ["3.2"],
-  "pool_saturation":  ["3.2"],
-  "serialized_calls": ["8.10"]
+  "pool_saturation":  ["3.2"]
 }'
 
 step "0. Pre-flight"
@@ -82,11 +81,13 @@ AP_COUNT="$(jq '[.applications[].anti_patterns[]?] | length' "${TMP_DIR}/report.
 ok "disclose produced ${AP_COUNT} anti_patterns across $(jq '.applications|length' "${TMP_DIR}/report.json") services"
 
 # === 2. mapping correct on every present anti-pattern ===
-step "2. rgesn_criteria matches the 0.8.13 mapping"
+# A type without a criterion (slow_*, and serialized_calls since 0.58.1) has no
+# entry in EXPECTED: its field must be absent, which leg 3 checks.
+step "2. rgesn_criteria matches the 0.58.1 mapping"
 MAP_OK="$(jq --argjson exp "${EXPECTED}" '
   [.applications[].anti_patterns[]?]
   | map(.type as $t |
-      if ($t|test("^slow_")) then true
+      if ($exp|has($t)|not) then true
       else (.rgesn_criteria == $exp[$t]) end)
   | all' "${TMP_DIR}/report.json")"
 PRESENT="$(jq -r '[.applications[].anti_patterns[]?.type] | unique | join(",")' "${TMP_DIR}/report.json")"
@@ -97,17 +98,21 @@ else
 fi
 
 # === 3. slow_* omitted from the wire ===
-step "3. slow_sql / slow_http carry no rgesn_criteria field"
+step "3. slow_sql / slow_http / serialized_calls carry no rgesn_criteria field"
 SLOW_PRESENT="$(jq '[.applications[].anti_patterns[]? | select(.type|test("^slow_"))] | length' "${TMP_DIR}/report.json")"
-SLOW_LEAK="$(jq '[.applications[].anti_patterns[]? | select(.type|test("^slow_")) | select(has("rgesn_criteria"))] | length' "${TMP_DIR}/report.json")"
-if [ "${SLOW_PRESENT}" -ge 1 ] && [ "${SLOW_LEAK}" -eq 0 ]; then
-  ok "${SLOW_PRESENT} slow_* anti-pattern(s) present, none carry rgesn_criteria"
-  record "slow-omitted" "PASS" "${SLOW_PRESENT} slow_* present, field absent"
+SERIAL_PRESENT="$(jq '[.applications[].anti_patterns[]? | select(.type == "serialized_calls")] | length' "${TMP_DIR}/report.json")"
+SLOW_LEAK="$(jq '[.applications[].anti_patterns[]? | select(.type|test("^slow_|^serialized_calls$")) | select(has("rgesn_criteria"))] | length' "${TMP_DIR}/report.json")"
+if [ "${SLOW_PRESENT}" -ge 1 ] && [ "${SERIAL_PRESENT}" -ge 1 ] && [ "${SLOW_LEAK}" -eq 0 ]; then
+  ok "${SLOW_PRESENT} slow_* and ${SERIAL_PRESENT} serialized_calls present, none carry rgesn_criteria"
+  record "slow-omitted" "PASS" "${SLOW_PRESENT} slow_* and ${SERIAL_PRESENT} serialized_calls present, field absent"
+elif [ "${SERIAL_PRESENT}" -eq 0 ]; then
+  fail "no serialized_calls anti-pattern present to prove omission (fixture drift)"
+  record "slow-omitted" "FAIL" "no serialized_calls in output"
 elif [ "${SLOW_PRESENT}" -eq 0 ]; then
   fail "no slow_* anti-pattern present to prove omission (fixture drift)"
   record "slow-omitted" "FAIL" "no slow_* in output"
 else
-  fail "${SLOW_LEAK} slow_* anti-pattern(s) leaked rgesn_criteria"
+  fail "${SLOW_LEAK} anti-pattern(s) without a criterion leaked rgesn_criteria"
   record "slow-omitted" "FAIL" "${SLOW_LEAK} leaked"
 fi
 

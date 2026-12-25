@@ -7,8 +7,10 @@ compatibility.
 Disclosing an internal report and asserts:
 
 1. `schema_version == perf-sentinel-report/v1.3`.
-2. `methodology.standard_crosswalk`: `standard` ~ `ESRS E1`, `mappings[].datapoint`
-   reference `E1-5` / `Scope 2` / `Scope 3`, and a note/caveat mentions
+2. `methodology.standard_crosswalk`: `standard` ~ `ESRS E1` with both regulations,
+   (EU) 2023/2772 and its 2026/1563 revision, `mappings[].datapoint` reference
+   `E1-7` (formerly `E1-5`), `E1-8` (formerly `E1-6`), `Scope 2` and `Scope 3`
+   (since 0.58.1, `E1-5` and `E1-6` before), and a note/caveat mentions
    `market-based` (the location-based-only caveat).
 3. `notes.disclaimers` carries the ESRS `standard_crosswalk … mapping aid` line.
 4. integrity: `hash-bake` → `verify-hash` = `PARTIAL` / exit 2 with

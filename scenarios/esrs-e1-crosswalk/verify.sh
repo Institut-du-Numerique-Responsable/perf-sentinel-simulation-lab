@@ -7,7 +7,8 @@
 #   1. schema_version >= perf-sentinel-report/v1.3 (a floor: the schema is
 #      additive, so a later version must still satisfy this leg)
 #   2. standard_crosswalk: standard ~ "ESRS E1", datapoints reference
-#      E1-5 / Scope 2 / Scope 3, a note/caveat mentions market-based
+#      E1-7 (formerly E1-5) / E1-8 (formerly E1-6) / Scope 2 / Scope 3 since
+#      0.58.1, the 2026 revision, and a note/caveat mentions market-based
 #   3. notes.disclaimers carries the ESRS standard_crosswalk mapping-aid line
 #   4. integrity: hash-bake -> verify-hash = PARTIAL/exit 2 + [OK] Content hash
 #      (unsigned); a tampered byte -> [FAIL] Content hash / exit 1
@@ -88,17 +89,18 @@ sys.exit(0 if m and (int(m.group(1)), int(m.group(2))) >= (1, 3) else 1)"; then
   ok "${SV} (floor v1.3)"; record "schema-floor" "PASS" "${SV} >= v1.3"
 else fail "schema_version=${SV}, below the v1.3 floor"; record "schema-floor" "FAIL" "${SV}"; fi
 
-step "3. methodology.standard_crosswalk references ESRS E1 / E1-5 / Scope 2 / Scope 3 / market-based"
+step "3. methodology.standard_crosswalk references ESRS E1 (2023/2772, 2026/1563) / E1-7 / E1-8 / Scope 2 / Scope 3 / market-based"
 CW="$(jq -c '.methodology.standard_crosswalk' "${TMP_DIR}/report.json")"
 cw_ok=1
 # `strings |` skips any null element (a mapping/caveat missing the field), which
 # would otherwise make jq's test() abort (exit 5) and mis-FAIL a valid report.
-echo "${CW}" | jq -e '(.standard // "") | test("ESRS E1")' >/dev/null || { fail "standard !~ ESRS E1"; cw_ok=0; }
-echo "${CW}" | jq -e '[.mappings[].datapoint] | any(strings | test("E1-5"))'   >/dev/null || { fail "no E1-5 datapoint"; cw_ok=0; }
+echo "${CW}" | jq -e '(.standard // "") | test("ESRS E1.*2023/2772.*2026/1563")' >/dev/null || { fail "standard !~ ESRS E1 with both regulations"; cw_ok=0; }
+echo "${CW}" | jq -e '[.mappings[].datapoint] | any(strings | test("^E1-7 .*E1-5"))' >/dev/null || { fail "no E1-7 datapoint naming E1-5"; cw_ok=0; }
+echo "${CW}" | jq -e '[.mappings[].datapoint | strings | select(test("^E1-8 .*E1-6"))] | length == 2' >/dev/null || { fail "not two E1-8 datapoints naming E1-6"; cw_ok=0; }
 echo "${CW}" | jq -e '[.mappings[].datapoint] | any(strings | test("Scope 2"))' >/dev/null || { fail "no Scope 2 datapoint"; cw_ok=0; }
 echo "${CW}" | jq -e '[.mappings[].datapoint] | any(strings | test("Scope 3"))' >/dev/null || { fail "no Scope 3 datapoint"; cw_ok=0; }
 echo "${CW}" | jq -e '([.mappings[].note] + (.caveats // [])) | any(strings | test("market-based"))' >/dev/null || { fail "no market-based note/caveat"; cw_ok=0; }
-if [ "${cw_ok}" -eq 1 ]; then ok "ESRS E1 + E1-5 + Scope 2 + Scope 3 + market-based all present"; record "esrs-crosswalk" "PASS" "ESRS E1 / E1-5 / Scope 2 / Scope 3 / market-based"
+if [ "${cw_ok}" -eq 1 ]; then ok "ESRS E1 + E1-7 + E1-8 + Scope 2 + Scope 3 + market-based all present"; record "esrs-crosswalk" "PASS" "ESRS E1 / E1-7 / E1-8 / Scope 2 / Scope 3 / market-based"
 else record "esrs-crosswalk" "FAIL" "see log"; fi
 
 step "4. notes.disclaimers carries the ESRS mapping-aid line"

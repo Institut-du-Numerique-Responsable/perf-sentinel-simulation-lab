@@ -16,7 +16,7 @@ completed.
 | id | assertion |
 |----|-----------|
 | T1 | `analyze` prints the same JSON and SARIF on 1, 8 and the default threads |
-| T2 | they equal those of 0.55.0, the last single-threaded release (version and duration masked) |
+| T2 | they equal those of 0.55.0, the last single-threaded release (version, duration and, since 0.58.0, carbon bounds masked) |
 | T3 | under the cap, the default completes with the same report |
 | T4 | under the cap, `RAYON_NUM_THREADS=0` behaves as unset |
 | T5 | under the cap, 32 threads abort, so the cap bites |

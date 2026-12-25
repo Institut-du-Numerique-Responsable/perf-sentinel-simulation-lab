@@ -110,9 +110,19 @@ step "3. Same report as the control release (${CONTROL_IMAGE})"
 rc=0
 for format in json sarif; do
   analyze "${CONTROL_IMAGE}" - - "${format}" "${TMP_DIR}/control.${format}" || die "control analyze failed"
-  cmp -s "${TMP_DIR}/control.${format}" "${TMP_DIR}/t1.${format}" || rc=1
+  # 0.58.0 widened the carbon bounds (ghg_lognormal_bounds_v3): they are left out of the
+  # comparison, the central figures and the findings are not.
+  if [ "${format}" = json ]; then
+    for side in control t1; do
+      jq 'walk(if type == "object" then del(.uncertainty_model, .low, .high) else . end)' \
+        "${TMP_DIR}/${side}.json" > "${TMP_DIR}/${side}.nobounds" || rc=1
+    done
+    cmp -s "${TMP_DIR}/control.nobounds" "${TMP_DIR}/t1.nobounds" || rc=1
+  else
+    cmp -s "${TMP_DIR}/control.${format}" "${TMP_DIR}/t1.${format}" || rc=1
+  fi
 done
-record T2 "${rc}" "JSON and SARIF against the control, version and duration masked"
+record T2 "${rc}" "JSON and SARIF against the control, version, duration and carbon bounds masked"
 
 step "4. Under --memory-limit-mib ${CAP_MIB}"
 for leg in "T3 -" "T4 0"; do

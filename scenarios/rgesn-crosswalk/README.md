@@ -10,10 +10,10 @@ Asserts the exact detector → RGESN criteria mapping:
 |---------------------------------------|-------------------------------|
 | `n_plus_one_sql`, `n_plus_one_http`   | `7.1`, `6.1`                  |
 | `redundant_sql`, `redundant_http`     | `7.1`, `6.5`                  |
-| `chatty_service`                      | `4.9`, `4.10`, `6.1`          |
+| `chatty_service`                      | `4.9`, `6.1`                  |
 | `excessive_fanout`, `pool_saturation` | `3.2`                         |
-| `serialized_calls`                    | `8.10`                        |
 | `slow_sql`, `slow_http`               | *field omitted from the wire* |
+| `serialized_calls` (since 0.58.1)     | *field omitted from the wire* |
 
 Hermetic: `analyze` the committed multi-pattern fixture
 `artifacts/fixtures/em-real-time-traces.json` (yields `n_plus_one_sql`,
