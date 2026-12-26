@@ -151,7 +151,7 @@ spec:
           key: node-role.kubernetes.io/master
       containers:
         - name: kepler
-          image: quay.io/sustainable_computing_io/kepler@sha256:b22d98a952cf6c3f26e504a99c6460114807093dbd66153432954d893db29ea6  # v0.12.0 amd64
+          image: quay.io/sustainable_computing_io/kepler@sha256:f7b31ca56dd22bcc5e9266ee72da54df8868e523b0fda076ce2acd90c7759de0  # v0.12.0 amd64
           imagePullPolicy: IfNotPresent
           command: ["/usr/bin/kepler"]
           args:
