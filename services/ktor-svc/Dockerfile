@@ -1,4 +1,4 @@
-FROM alpine:3.24 AS otel-agent
+FROM alpine:3.25 AS otel-agent
 ARG OTEL_AGENT_VERSION=2.33.1
 ARG OTEL_AGENT_SHA256=e43a270df53c6f423e0ab157be9c27ccc01d5dc3232e162fe54777573db2f149
 RUN apk add --no-cache wget \
