@@ -16,7 +16,7 @@
 #   - reports-thr50.ndjson  operator threshold 50, canonical 2 (same workload;
 #                           n+1 reclassified to redundant at the high threshold)
 #
-# 9 sub-tests run inside the perf-sentinel image under validation:
+# 10 sub-tests run inside the perf-sentinel image under validation:
 #
 #   1. recognized schema + tiers: schema_version is perf-sentinel-report/v1.x,
 #      canonical threshold == 2, operational threshold == 5, both tiers
@@ -53,6 +53,8 @@
 #      canonical tier and the v0.8.2 fixtures predate the bounds, so both
 #      periods omit the six fields together, with the disclaimer. The
 #      published case runs on a daemon archive in alumet-db-waste.
+#  10. energy source on the PDF (0.58.2+): `disclose-pdf` calls the Scaphandre
+#      archive power readings and the proxy window an estimate, never measured.
 #
 # Fixtures under fixtures/:
 #   - reports-thr5.ndjson, reports-thr50.ndjson, org-config.toml
@@ -94,6 +96,7 @@ OFFICIAL_PERIOD_ARGS=(--period-type custom --from 2026-06-05 --to 2026-07-04)
 step "0. Pre-flight"
 command -v docker >/dev/null || die "docker not on PATH"
 command -v python3 >/dev/null || die "python3 not on PATH"
+command -v pdftotext >/dev/null || die "pdftotext not on PATH (poppler)"
 for f in reports-thr5.ndjson reports-thr50.ndjson org-config.toml; do
   [ -f "${FIXTURES_DIR}/${f}" ] || die "fixture missing: ${f}"
 done
@@ -106,7 +109,7 @@ cp "${FIXTURES_DIR}/reports-thr50.ndjson" "${TMP_DIR}/reports-thr50.ndjson"
 cp "${FIXTURES_DIR}/org-config.toml"      "${TMP_DIR}/org-config.toml"
 # Drop any output from a previous run so a stale file can never satisfy a
 # later sub-test's `[ -f ... ]` guard if this run's disclose fails to write.
-rm -f "${TMP_DIR}"/out-*.json
+rm -f "${TMP_DIR}"/out-*.json "${TMP_DIR}"/out-*.pdf
 ok "fixtures + image OK (${IMAGE})"
 
 # disclose is offline (no daemon contact); run as the host user so outputs are
@@ -551,6 +554,30 @@ if [ -n "${note}" ] && [[ "${note}" != failed:* ]] && [[ "${note}" != disclose* 
 else
   fail "carbon bounds assertion failed (${note:-no report})"
   record "9. carbon bounds omitted (v1.9)" FAIL "${note:-no report}"
+fi
+
+# === Sub-test 10: the PDF says where the energy comes from (0.58.2+) ===
+# 0.58.1 and earlier printed "Energy is measured from the work the services did"
+# on every report. The v0.8.2 archive holds Scaphandre readings, the window
+# `analyze` writes is priced by the I/O proxy alone.
+step "10. disclose-pdf: the energy sentence follows the recorded source"
+pdf_text() {
+  in_image disclose-pdf --report "/workdir/$1.json" --output "/workdir/$1.pdf" >/dev/null 2>&1 \
+    && pdftotext -f 1 -l 2 "${TMP_DIR}/$1.pdf" - | tr '\n' ' '
+}
+readings="$(pdf_text out-thr5)" || true
+proxy="$(pdf_text out-transport-pure)" || true
+bad=""
+[[ "${readings}" == *"power readings (processor and memory at most)"* ]] || bad+=" Scaphandre archive names no power readings;"
+[[ "${proxy}" == *"Energy is not measured but estimated from counts of database, HTTP and message calls"* ]] || bad+=" proxy window not called an estimate;"
+for t in "${readings}" "${proxy}"; do
+  [[ "${t}" != *"Energy is measured from the work"* && "${t}" != *"Measured by Perf Sentinel"* ]] || bad+=" old claim still printed;"
+done
+if [ -z "${bad}" ]; then
+  note="Scaphandre archive: power readings, analyze window: not measured but estimated"
+  ok "${note}"; record "10. energy source on the PDF (0.58.2+)" PASS "${note}"
+else
+  fail "energy sentence:${bad}"; record "10. energy source on the PDF (0.58.2+)" FAIL "${bad# }"
 fi
 
 # === Aggregate verdict + report ===

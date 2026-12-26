@@ -67,6 +67,10 @@ committed fixtures.
    bounds: both schema v1.9 periods omit the six fields, with a disclaimer
    starting "Carbon bounds are omitted". The published case runs on a
    daemon archive in `alumet-db-waste` (`B-disclose-bounds`).
+10. **energy source on the PDF** (0.58.2+, needs `pdftotext` from poppler):
+   `disclose-pdf` names the power readings of the Scaphandre archive and calls
+   the window of sub-test 5, priced by the I/O proxy, "not measured but
+   estimated". 0.58.1 printed "Energy is measured" on both.
 
 ## Fixtures
 
