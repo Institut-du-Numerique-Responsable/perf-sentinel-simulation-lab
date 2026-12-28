@@ -7,6 +7,8 @@
 
 🇬🇧 [English version](README.md)
 
+🌐 **Pour découvrir Perf Sentinel, nous recommandons le site plutôt que ce README :** [perf-sentinel.dev](https://perf-sentinel.dev/fr/), avec une démo en direct, un [guide](https://perf-sentinel.dev/fr/guide), un [synoptique animé](https://perf-sentinel.dev/synoptique/?lang=fr) et la [documentation](https://perf-sentinel.dev/docs/fr/).
+
 # Laboratoire de simulation Perf Sentinel
 
 Cluster Kubernetes local préconfiguré pour valider perf-sentinel
