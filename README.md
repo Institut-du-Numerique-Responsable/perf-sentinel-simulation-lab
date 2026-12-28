@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+🇫🇷 [Lire en français](README-FR.md)
+
 # Perf Sentinel simulation lab
 
 Local Kubernetes cluster preconfigured to validate perf-sentinel
