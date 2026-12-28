@@ -12,7 +12,7 @@
 #
 # Each corpus goes in one OTLP request with its trace ids in event-time
 # order, which is the order the daemon hands findings to the correlator
-# (send_corpus.py), so every count below is exact:
+# (send_corpus.py), except Q6's, so every count below is exact:
 #
 #   Q1  A coupled pair, A then B 500 ms later in 16 slots, is published with
 #       q_value <= 0.05, lift > 1, approximate false, and lift equal to
@@ -28,6 +28,10 @@
 #       correlation_fdr_method "bh" by default, and the values a TOML sets.
 #   Q5  A TOML that sets min_confidence logs the deprecation and still starts,
 #       and a lag above 15 s and a window above 60 min are warned about.
+#   Q6  Trace ids in reverse event-time order: the bursts of Q3 still count
+#       16, and a flow of one G per second for 12 s, in 8 strata, counts 6
+#       sources per flow. 0.58.2 compared with the latest source only and
+#       counts nearly every finding.
 #
 # Self-contained: local release binary, python3 with opentelemetry-proto,
 # curl. No cluster, no Docker, about half a minute. Point
@@ -240,7 +244,38 @@ else
 fi
 stop_daemon
 
-# --- run 3: settings and warnings --------------------------------------------
+# --- run 3: trace ids against event time -------------------------------------
+
+step "Run 3: the same bursts and a steady flow, trace ids in reverse event time"
+write_config "${TMP_DIR}/unordered.toml" ""
+start_daemon "${TMP_DIR}/unordered.toml" "${TMP_DIR}/unordered.log" \
+  || die "the daemon never became ready: $(tail -3 "${TMP_DIR}/unordered.log")"
+send unordered
+AB="$(pair "${TMP_DIR}/unordered-correlations.json" csig-a csig-b)"
+CD="$(pair "${TMP_DIR}/unordered-correlations.json" csig-c csig-d)"
+GH="$(pair "${TMP_DIR}/unordered-correlations.json" csig-g csig-h)"
+
+step "Q6. Sources stay a lag apart when trace ids do not follow time"
+CD_K="$(field "${CD}" co_occurrence_count)"
+CD_N="$(field "${CD}" source_total_occurrences)"
+AB_K="$(field "${AB}" co_occurrence_count)"
+if [ "${CD_K}" = "${SLOTS}" ] && [ "${CD_N}" = "${SLOTS}" ] && [ "${AB_K}" = "${SLOTS}" ]; then
+  pass "Q6.burst" "C -> D K=${CD_K} over ${CD_N} sources, A -> B K=${AB_K}"
+else
+  fail "Q6.burst" "C -> D K=${CD_K} sources=${CD_N}, A -> B K=${AB_K}; expected ${SLOTS} each"
+fi
+# 8 flows spanning 11 s at a 2 s lag: 6 sources each, 48 out of 96 findings.
+GH_K="$(field "${GH}" co_occurrence_count)"
+GH_N="$(field "${GH}" source_total_occurrences)"
+G_SENT="$(python3 -c "import json,sys; print(sum(e['service'] == 'csig-g' for e in json.load(open(sys.argv[1]))))" "${TMP_DIR}/unordered-corpus.json")"
+if [ "${GH_K}" = "48" ] && [ "${GH_N}" = "48" ] && [ "${G_SENT}" = "96" ]; then
+  pass "Q6.steady" "G -> H K=${GH_K} over ${GH_N} sources from ${G_SENT} G findings"
+else
+  fail "Q6.steady" "G -> H K=${GH_K} sources=${GH_N} from ${G_SENT} G findings; expected 48, 48, 96"
+fi
+stop_daemon
+
+# --- run 4: settings and warnings --------------------------------------------
 
 step "Q5. Deprecated and out-of-range settings are warned about"
 cat > "${TMP_DIR}/warn.toml" <<EOF

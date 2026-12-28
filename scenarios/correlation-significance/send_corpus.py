@@ -3,8 +3,8 @@
 in event time, and print the corpus as JSON.
 
 The daemon sorts a batch's findings by trace id before the correlator sees
-them, so trace ids follow event time here: the correlator then reads each
-endpoint's occurrences in order, which its burst de-clustering needs.
+them, so trace ids follow event time here, except for the unordered corpus,
+whose ids run against it.
 
 Corpora (event times relative to --anchor-ms, which sits on a 30 s stratum
 boundary):
@@ -15,6 +15,9 @@ boundary):
   spike    E and F independent, 8 strata of 30 s. One E and one F per
            stratum at uniform times, plus 10 of each in strata 3 and 4: a
            shared traffic peak and no coupling.
+  unordered  the coupled corpus plus a steady flow, trace ids in reverse
+           event time order. G one per second for 12 s at the start of each
+           of 8 strata, H 500 ms after each.
 """
 
 import argparse
@@ -53,22 +56,34 @@ def spike(rng):
     return [(svc, tbl, int(t)) for svc, tbl, t in events]
 
 
+def unordered(rng):
+    # The 7 ms keeps the flow off the milliseconds of the coupled events.
+    events = coupled(rng)
+    for s in range(8):
+        for i in range(12):
+            g = s * STRATUM_MS + 1_007 + i * 1_000
+            events += [("csig-g", "audits", g), ("csig-h", "ledgers", g + 500)]
+    return events
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--endpoint", required=True)
-    p.add_argument("--corpus", choices=["coupled", "spike"], required=True)
+    p.add_argument("--corpus", choices=["coupled", "spike", "unordered"], required=True)
     p.add_argument("--anchor-ms", type=int, required=True)
     p.add_argument("--seed", type=int, default=52)
     p.add_argument("--trace-base", type=int, default=0x5100)
     a = p.parse_args()
     rng = random.Random(a.seed)
-    events = sorted((coupled if a.corpus == "coupled" else spike)(rng), key=lambda e: e[2])
+    corpora = {"coupled": coupled, "spike": spike, "unordered": unordered}
+    events = sorted(corpora[a.corpus](rng), key=lambda e: e[2])
     if len({t for _, _, t in events}) != len(events):
         sys.exit("two events share a millisecond, the source side would follow arrival order")
     batch = []
     for i, (service, table, rel_ms) in enumerate(events):
         at_ms = a.anchor_ms + rel_ms
-        batch.append((a.trace_base + i, service, build("n_plus_one", at_ms * templates.MS, table, a.trace_base + i)))
+        num = a.trace_base + (len(events) - 1 - i if a.corpus == "unordered" else i)
+        batch.append((num, service, build("n_plus_one", at_ms * templates.MS, table, num)))
     HttpPbSender(a.endpoint).send_raw(to_otlp_request(batch, 0, ()).SerializeToString())
     json.dump([{"service": s, "rel_ms": t} for s, _, t in events], sys.stdout)
 

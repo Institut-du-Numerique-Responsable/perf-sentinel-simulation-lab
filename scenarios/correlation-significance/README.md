@@ -31,7 +31,8 @@ Needs the local release binary, python3 with the packages of
 
 `send_corpus.py` sends each corpus in one OTLP request. The daemon sorts a
 batch's findings by trace id before the correlator reads them, and the trace
-ids follow event time, so every count is exact. Lag 2 s, window 10 min.
+ids follow event time (except Q6), so every count is exact. Lag 2 s, window
+10 min.
 
 | Leg | Check |
 | --- | --- |
@@ -40,6 +41,7 @@ ids follow event time, so every count is exact. Lag 2 s, window 10 min.
 | Q3 | C repeats each source 4 times 300 ms apart: C -> D has K 16 over 16 sources from 64 C findings, as A -> B |
 | Q4 | `/api/config` shows `correlation_fdr_alpha` 0.05 and `correlation_fdr_method` `bh` by default, 0.1 and `by` when set |
 | Q5 | `min_confidence` in the TOML logs the deprecation and the daemon starts; a 20 s lag and a 90 min window are warned about |
+| Q6 | Trace ids in reverse event-time order: C -> D and A -> B still count 16; G, one per second for 12 s in 8 strata, counts 48 sources out of 96 findings |
 
 Q2 writes `min_confidence = 0`, the 0.52 default, so a 0.51 build drops its
 0.7 floor too and only the q-value gate tells the builds apart.
@@ -49,6 +51,9 @@ Q2 writes `min_confidence = 0`, the 0.52 default, so a 0.51 build drops its
 On 0.51.1 every leg fails: no statistics on Q1, E -> F and F -> E published
 with K 13 and 15 on Q2, K 64 on Q3, no FDR keys in `/api/config`, and the
 `fdr_alpha` key refused at config load on Q5.
+
+On 0.58.2 only Q6 fails: the correlator compared a finding with the latest
+counted source only, so C -> D counts 61 sources and G -> H 95.
 
 ## Output
 

@@ -521,7 +521,7 @@ verify-findings-page-filters: ## 0.21.0 GET /api/findings reading contract: the 
 verify-correlation-event-time: ## 0.23.0 correlator pairs findings on their own timestamps: exact median lag, earlier event as source whatever the arrival order, both sides' traces open in Explain, window_minutes validated, against the published release (local binary + Docker, no cluster)
 	./scenarios/correlation-event-time/verify.sh
 
-verify-correlation-significance: ## 0.52.0 correlator q-value gate: a coupled pair published with q_value, lift and approximate false, a shared traffic peak not published, a burst of sources counted once, fdr_alpha and fdr_method in /api/config, the min_confidence deprecation (local binary, no cluster)
+verify-correlation-significance: ## 0.52.0 correlator q-value gate: a coupled pair published with q_value, lift and approximate false, a shared traffic peak not published, a burst of sources counted once whatever the trace id order, fdr_alpha and fdr_method in /api/config, the min_confidence deprecation (local binary, no cluster)
 	./scenarios/correlation-significance/verify.sh
 
 verify-slow-window-cross-batch: ## 0.23.0 daemon slow window: a template slow in three episodes across batches reports once, on a trace Explain opens, disabled at 0, absent from the published release (local binary + Docker, no cluster)

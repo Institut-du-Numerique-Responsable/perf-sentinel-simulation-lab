@@ -3315,8 +3315,8 @@ Until 0.51 a pair was published once it reached `min_co_occurrences` and
 under independence inside 30 s strata, adjusts over the family (BH or BY)
 and publishes q <= `fdr_alpha`. `send_corpus.py` sends each corpus in one
 request with trace ids in event-time order, the order the daemon hands
-findings to the correlator, so the counts are exact. Lag 2 s, window
-10 min:
+findings to the correlator (Q6 reverses it), so the counts are exact. Lag
+2 s, window 10 min:
 
 1. Q1. A then B 500 ms later in 16 slots is published with `q_value` <=
    0.05, `lift` > 1, `approximate` false, and lift = K / E[K].
@@ -3329,8 +3329,10 @@ findings to the correlator, so the counts are exact. Lag 2 s, window
    `correlation_fdr_method` `bh` by default, and 0.1 and `by` when set.
 5. Q5. A TOML with `min_confidence` logs the deprecation and starts, and
    a 20 s lag and a 90 min window are warned about.
+6. Q6. With trace ids in reverse event-time order, the bursts still count 16
+   and a flow of one finding per second for 12 s counts 6 sources, not 12.
 
-Control: on 0.51.1 every leg fails.
+Control: on 0.51.1 every leg fails, on 0.58.2 only Q6.
 
 ## slow-window-cross-batch (0.23.0, daemon slow window)
 
