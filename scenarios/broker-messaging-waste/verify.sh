@@ -922,8 +922,9 @@ if [ -z "${B_SRC}" ]; then
 else
   # shellcheck disable=SC2086  # deliberate word split over the archive list
   cat ${B_SRC} > "${TMP_DIR}/mixed.ndjson"
-  # A window wide enough to hold whatever "now" the run stamped.
-  PERIOD=(--period-type calendar-year --from 2026-01-01 --to 2026-12-31)
+  # The year the run stamped its archives in (UTC).
+  YEAR="$(date -u +%Y)"
+  PERIOD=(--period-type calendar-year --from "${YEAR}-01-01" --to "${YEAR}-12-31")
   if "${PERF_SENTINEL_LOCAL_BIN}" disclose --intent internal --confidentiality internal \
        --org-config "${ORG_CONFIG}" "${PERIOD[@]}" \
        --input "${TMP_DIR}/mixed.ndjson" --output "${TMP_DIR}/disclose-mixed.json" \

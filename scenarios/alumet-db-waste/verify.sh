@@ -964,7 +964,8 @@ if [ "${h_est_ok}" = "1" ] && [ "${b_meas:-0}" -gt 0 ]; then
   # Mixed archive = leg B's MEASURED windows + the ESTIMATED windows above.
   cat "${TMP_DIR}/archive-b.ndjson" "${TMP_DIR}/archive-h-est.ndjson" > "${TMP_DIR}/mixed.ndjson"
   strip_db_archive "${TMP_DIR}/mixed.ndjson" "${TMP_DIR}/mixed-stripped.ndjson"
-  H_PERIOD=(--period-type calendar-year --from 2026-01-01 --to 2026-12-31)
+  YEAR="$(date -u +%Y)" # the year this run stamped its archives in
+  H_PERIOD=(--period-type calendar-year --from "${YEAR}-01-01" --to "${YEAR}-12-31")
   if "${PERF_SENTINEL_LOCAL_BIN}" disclose --intent internal --confidentiality internal \
        --org-config "${ORG_CONFIG}" "${H_PERIOD[@]}" \
        --input "${TMP_DIR}/mixed.ndjson" --output "${TMP_DIR}/h-disc.json" >/dev/null 2>"${TMP_DIR}/h.err" \
