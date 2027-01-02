@@ -437,7 +437,7 @@ PY
     -H 'Content-Type: application/json' --data-binary @"${TMP_DIR}/priced.json")"
   case "${CODE}" in 2*) ;; *) die "the priced page import answered ${CODE}: $(head -c 400 "${TMP_DIR}/priced.body")" ;; esac
   # Day -6 alone, the range of its priced day; with day -7 it would read 6 g to 14 g.
-  CARBON_TEXT="at least 2 g to 5 g CO2e, estimate, from the I/O proxy, uncertainty ×/÷10, 1 source without a coefficient on 1 day"
+  CARBON_TEXT="at least 2 g to 5 g CO₂e, estimate, from the I/O proxy, uncertainty ×/÷10, 1 source without a coefficient on 1 day"
   ok "days $((TODAY - 7)) and $((TODAY - 6)) priced for ${SIG_ORDERS%%:*} (HTTP ${CODE})"
 fi
 
@@ -462,12 +462,12 @@ checks = {
     "the flavor text format": (isinstance(desc, dict) and desc.get("type") == "doc") if cloud else isinstance(desc, str),
     "the signature in the text": sys.argv[3] in text(desc),
     "taken by alice": "Taken from Perf Sentinel Hub by " + sys.argv[5] in text(desc),
-    "the carbon of seven days": sys.argv[6] in text(desc) if sys.argv[6] else "CO2e" not in text(desc),
+    "the carbon of seven days": sys.argv[6] in text(desc) if sys.argv[6] else "CO₂e" not in text(desc),
     "no assignee": "assignee" not in i,
 }
 bad = [k for k, v in checks.items() if not v]
 print("; ".join(bad) or "ok")' "${KEY_ORDERS}" "${SIG_ORDERS}" "${FLAVOR}" "${OWNER}" "${CARBON_TEXT}")"
-[ "${J1}" = "ok" ] || die "J1 the ticket in Jira: ${J1} ($(py 'print(text(fake()["issues"][sys.argv[2]]["fields"]["description"]))' "${KEY_ORDERS}" | grep -i co2e))"
+[ "${J1}" = "ok" ] || die "J1 the ticket in Jira: ${J1} ($(py 'print(text(fake()["issues"][sys.argv[2]]["fields"]["description"]))' "${KEY_ORDERS}" | grep -iE "co(2|₂)e"))"
 CODE="$(jira_write j1-again "{\"signature\":\"${SIG_ORDERS}\",\"mode\":\"take\"}")"
 expect_code "J1 a second take" "${CODE}" 409 j1-again
 py 'assert j("j1-again")["code"] == "action_linked", j("j1-again")' || die "J1 the second take: $(cat "${TMP_DIR}/j1-again.body")"
